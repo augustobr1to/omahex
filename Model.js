@@ -285,6 +285,18 @@ function launchViaSystemd(message) {
 
 // The fallback Hex itself points at: enable or disable the user unit. User
 // level, no password; it changes only whether Hex starts at login.
+// How to change Launch at Login, given the state of hex.service and whether
+// Omahex itself turned that unit off earlier:
+//   "unit"  systemctl --user enable|disable hex.service
+//   "hex"   hex launch-at-login on|off (which may still point back at the unit)
+// The unit is only touched where it is how Hex starts now, or where Omahex
+// disabled it and is now turning it back on; otherwise Hex decides.
+function launchRoute(on, unitState, disabledByOmahex) {
+  if (!on && unitState === "enabled") return "unit"
+  if (on && unitState === "disabled" && disabledByOmahex === true) return "unit"
+  return "hex"
+}
+
 function systemdLaunchCommand(on) {
   return ["systemctl", "--user", on ? "enable" : "disable", "hex.service"]
 }
@@ -321,16 +333,25 @@ var TRAY_ID = "hex"
 
 // `omarchy bar get omarchy.tray hidden` prints a JSON array, or fails when
 // the tray isn't on the bar or has never hidden anything (null then).
+// The hidden list exactly as it is on disk, or null. Omahex writes this list
+// back with only "hex" added or removed, so it is kept byte for byte: a list
+// with anything Omahex wouldn't write back unchanged (a non-string entry, an
+// entry over 512 characters, more than 500 entries) is refused rather than
+// trimmed, and refused means no write. Nothing here is displayed.
+var HIDDEN_MAX = 500
+var HIDDEN_ENTRY_MAX = 512
+
 function parseHidden(text, exitCode) {
   if (exitCode !== 0) return null
   var raw = String(text || "").trim()
-  if (raw === "") return null
+  if (raw === "" || raw.length > 262144) return null
   try {
     var list = JSON.parse(raw)
-    if (!Array.isArray(list)) return null
-    var out = []
-    for (var i = 0; i < list.length && out.length < 200; i++) if (typeof list[i] === "string") out.push(str(list[i], 120))
-    return out
+    if (!Array.isArray(list) || list.length > HIDDEN_MAX) return null
+    for (var i = 0; i < list.length; i++) {
+      if (typeof list[i] !== "string" || list[i].length > HIDDEN_ENTRY_MAX) return null
+    }
+    return list.slice()
   } catch (e) {
     return null
   }
@@ -425,7 +446,7 @@ if (typeof module !== "undefined") {
     vocabularyCommand: vocabularyCommand, parseLaunchAtLogin: parseLaunchAtLogin, parseReply: parseReply,
     windowCommand: windowCommand, dictationCommand: dictationCommand, statusCommand: statusCommand,
     settingsCommand: settingsCommand, modelsCommand: modelsCommand, vocabularyListCommand: vocabularyListCommand,
-    launchCommand: launchCommand, unitStateCommand: unitStateCommand, parseUnitState: parseUnitState, launchViaSystemd: launchViaSystemd, parseSize: parseSize, systemdLaunchCommand: systemdLaunchCommand, pasteLastCommand: pasteLastCommand, lifecycleCommand: lifecycleCommand,
+    launchCommand: launchCommand, launchRoute: launchRoute, unitStateCommand: unitStateCommand, parseUnitState: parseUnitState, launchViaSystemd: launchViaSystemd, parseSize: parseSize, systemdLaunchCommand: systemdLaunchCommand, pasteLastCommand: pasteLastCommand, lifecycleCommand: lifecycleCommand,
     logsCommand: logsCommand, parseHidden: parseHidden, hiddenWith: hiddenWith, trayReadCommand: trayReadCommand, trayProbeCommand: trayProbeCommand, resolveHidden: resolveHidden,
     trayWriteCommand: trayWriteCommand, demo: demo,
     BOOL_SETTINGS: BOOL_SETTINGS, CHOICE_SETTINGS: CHOICE_SETTINGS, CHOICE_ORDER: CHOICE_ORDER, PANES: PANES, TRAY_ID: TRAY_ID

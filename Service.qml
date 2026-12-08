@@ -30,7 +30,18 @@ Item {
     return Math.max(2, Math.min(600, isFinite(s) && s > 0 ? s : 15)) * 1000
   }
   readonly property bool hideTraySetting: !(settings && settings.hideHexTray === false)
-  readonly property bool trayManaged: !!(settings && settings.trayManaged === true)
+  // Settled once the tray choice was applied; the session flag keeps it
+  // settled even if writing the plugin's settings failed.
+  property bool trayManagedSession: false
+  readonly property bool trayManaged: trayManagedSession || !!(settings && settings.trayManaged === true)
+  // The automatic hide is tried once per session at most, so a write that
+  // keeps failing can't turn into a read-write loop.
+  property bool _autoTried: false
+  // Omahex disabled hex.service for Launch at Login, so turning it back on
+  // re-enables the unit rather than adding Hex's own autostart file.
+  property bool launchUnitSession: false
+  readonly property bool launchUnitDisabledByOmahex: launchUnitSession || !!(settings && settings.launchUnit === true)
+  signal launchUnitChanged(bool disabledByOmahex)
 
   property bool installed: true
   // Nothing runs until `which` has answered, so a missing CLI never gets spawned.
@@ -174,11 +185,7 @@ Item {
     // Where Hex starts through its systemd user unit (the Omarchy package),
     // change the unit, so turning it back on restores the same setup rather
     // than adding Hex's own autostart file beside it.
-    if (unitState !== "") {
-      if (systemdRun.running) return false
-      lastError = ""
-      return systemdRun.start(Model.systemdLaunchCommand(on))
-    }
+    if (Model.launchRoute(on, unitState, launchUnitDisabledByOmahex) === "unit") return setUnit(on)
     if (!runAction(Model.launchCommand(on ? "on" : "off"), "")) return false
     actionRun.launchWanted = on ? 1 : 0
     return true
@@ -217,7 +224,7 @@ Item {
   function setTrayHidden(hide, quiet) {
     if (demoing) {
       var next = Model.hiddenWith(trayHidden, hide)
-      if (next !== null) { trayHidden = next; trayHandled(hide) }
+      if (next !== null) { trayHidden = next; markTrayHandled(hide) }
       return next !== null
     }
     if (!probed || trayWriteRun.running || _trayWrite !== null) return false
@@ -257,10 +264,16 @@ Item {
     // The default: hide Hex's tray icon once, the first time Omahex runs.
     // After that the user's choice stands, wherever it was made. Only on a
     // list that was actually read.
-    if (list !== null && !trayManaged && hideTraySetting) {
-      if (trayHiddenNow) trayHandled(true)
+    if (list !== null && !trayManaged && hideTraySetting && !_autoTried) {
+      _autoTried = true
+      if (trayHiddenNow) markTrayHandled(true)
       else setTrayHidden(true, true)
     }
+  }
+
+  function markTrayHandled(hidden) {
+    trayManagedSession = true
+    trayHandled(hidden)
   }
 
   onPanelOpenChanged: if (panelOpen) { refresh(); readDetails() }
@@ -383,7 +396,7 @@ Item {
     onFinished: function(exitCode, out, err) {
       var reply = String(out || "").trim()
       if (exitCode === 0 && reply === "ok") {
-        root.trayHandled(hide)
+        root.markTrayHandled(hide)
         if (!quiet) root.flash(hide ? "trayHidden" : "trayShown")
       } else if (!quiet) {
         root.lastError = "tray"
@@ -403,7 +416,7 @@ Item {
       launchWanted = -1
       if (launch !== -1 && !timedOut && !reply.ok && Model.launchViaSystemd(reply.message)) {
         // Hex starts through hex.service; change that, as Hex suggests.
-        systemdRun.start(Model.systemdLaunchCommand(launch === 1))
+        root.setUnit(launch === 1)
         return
       }
       if (timedOut) root.lastError = "timeout"
@@ -425,12 +438,24 @@ Item {
     onFinished: function(exitCode, out, err) { if (!timedOut) root.unitState = Model.parseUnitState(out) }
   }
 
+  function setUnit(on) {
+    if (systemdRun.running) return false
+    lastError = ""
+    systemdRun.enabling = on
+    return systemdRun.start(Model.systemdLaunchCommand(on))
+  }
+
   Run {
     id: systemdRun
+    property bool enabling: false
     onFinished: function(exitCode, out, err) {
       if (timedOut) root.lastError = "timeout"
       else if (exitCode !== 0) root.lastError = String(err || "").trim().split("\n")[0].slice(0, 200) || "failed"
-      else root.lastError = ""
+      else {
+        root.lastError = ""
+        root.launchUnitSession = !enabling
+        root.launchUnitChanged(!enabling)
+      }
       root.readDetails()
     }
   }

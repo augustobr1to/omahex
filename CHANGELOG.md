@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.3
+
+From a security re-review:
+
+- The automatic tray hide is tried once per session. Before, a write that kept failing (the shell not answering, say) was retried in a loop.
+- The tray's hidden list is written back exactly as read, with only `hex` added or removed. A list Omahex couldn't write back unchanged (a non-string entry, a very long entry, a very long list) is left alone instead of being trimmed.
+- Launch at Login only goes through `hex.service` where that unit is how Hex starts now, or to re-enable a unit Omahex itself disabled. Elsewhere `hex launch-at-login` decides, so Hex can't end up starting twice.
+- If saving Omahex's own settings fails, the tray choice still holds for the session, and the failure is logged.
+
 ## 1.1.2
 
 - Safer tray handling: Omahex now reads the tray's hidden list again right before changing it, and never writes when that list couldn't be read (a timeout, the file caught mid-write, no tray on the bar). Before, a failed read could replace every other hidden tray item with just Hex. A missing list counts as empty only when the tray itself answers.

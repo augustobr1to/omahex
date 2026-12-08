@@ -211,3 +211,26 @@ test("model sizes split into a number and a unit", () => {
   assert.deepEqual(plain(M.parseSize("12KB")), { value: 12, decimals: 0, unit: "KB" })
   for (const bad of ["", "big", "1.6 PB", "<b>1 GB</b>", "1..6 GB", "9999999 GB"]) assert.equal(M.parseSize(bad), null, bad)
 })
+
+test("the hidden list is kept byte for byte, or refused", () => {
+  const odd = ["hex", "a​b", "x".repeat(300), "Ünïcode"]
+  assert.deepEqual([...M.parseHidden(JSON.stringify(odd), 0)], odd)
+  assert.equal(M.parseHidden(JSON.stringify(["a", 5]), 0), null)
+  assert.equal(M.parseHidden(JSON.stringify(["a", null]), 0), null)
+  assert.equal(M.parseHidden(JSON.stringify(["x".repeat(513)]), 0), null)
+  assert.equal(M.parseHidden(JSON.stringify(Array.from({ length: 501 }, (_, i) => "i" + i)), 0), null)
+  assert.equal(M.parseHidden(JSON.stringify({ a: 1 }), 0), null)
+  const cmd = [...M.trayWriteCommand(M.parseHidden(JSON.stringify(["a​b", "keep me"]), 0), true)]
+  assert.deepEqual(JSON.parse(cmd[5]), ["a​b", "keep me", "hex"])
+  assert.deepEqual([...M.trayWriteCommand(M.parseHidden(JSON.stringify(["a", 5]), 0), true)], [])
+})
+
+test("launch at login goes through the unit only where it should", () => {
+  assert.equal(M.launchRoute(false, "enabled", false), "unit")
+  assert.equal(M.launchRoute(false, "disabled", false), "hex")
+  assert.equal(M.launchRoute(false, "", false), "hex")
+  assert.equal(M.launchRoute(true, "disabled", true), "unit")
+  assert.equal(M.launchRoute(true, "disabled", false), "hex")
+  assert.equal(M.launchRoute(true, "enabled", true), "hex")
+  assert.equal(M.launchRoute(true, "", true), "hex")
+})

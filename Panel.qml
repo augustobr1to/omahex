@@ -222,8 +222,14 @@ Panel {
     for (var existing in omahex.settings) if (existing !== "id") entry[existing] = omahex.settings[existing]
     for (var key in values) entry[key] = values[key]
     omahex.settings = entry
+    var saved = false
     if (omahex.bar && omahex.bar.shell && typeof omahex.bar.shell.updateEntryInline === "function")
-      omahex.bar.shell.updateEntryInline(omahex.moduleName, entry)
+      saved = omahex.bar.shell.updateEntryInline(omahex.moduleName, entry) !== false
+    // The Service keeps what matters (tray settled, unit disabled by Omahex)
+    // for the session either way; a failed save only means it isn't kept
+    // across a restart.
+    if (!saved) console.warn("Omahex: couldn't save its settings to shell.json")
+    return saved
   }
 
   // A model's languages and size, as one whole string so a translation can
@@ -295,6 +301,9 @@ Panel {
     demo: omahex.demoState
     onTrayHandled: function(hidden) {
       if (!hex.demoing) omahex.persistSettings({ hideHexTray: hidden, trayManaged: true })
+    }
+    onLaunchUnitChanged: function(disabledByOmahex) {
+      if (!hex.demoing) omahex.persistSettings({ launchUnit: disabledByOmahex })
     }
   }
 

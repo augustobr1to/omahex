@@ -72,6 +72,7 @@ This removes the widget only; Hex and its settings stay as they are.
 | `refreshIntervalSec` | `15` | How often Hex's status is read while the panel is closed, three times less often while Hex isn't running. |
 | `hideHexTray` | `true` | Hide Hex's tray icon on first run (see above). |
 | `trayManaged` | `false` | Set by Omahex once it has applied the tray choice, so it never overrides you later. |
+| `launchUnit` | `false` | Set by Omahex when it turned Launch at Login off by disabling `hex.service`, so turning it on again re-enables that unit. Not meant to be edited by hand. |
 
 `hex status --json` is a local call to the running Hex. It runs every `refreshIntervalSec` seconds while the panel is closed (three times that while Hex isn't running), every 2 seconds while it's open, and every second while a dictation records or transcribes. Settings, models, vocabulary and Launch at Login are read when the panel opens. Omahex makes no network requests.
 
@@ -103,7 +104,7 @@ What's planned is in [TODO.md](TODO.md), and what changed is in [CHANGELOG.md](C
 - `hex settings set` only ever gets one of eleven known settings, with a value from a fixed list. Model switches only go to installed models, and `hex model use` never downloads.
 - A vocabulary term is the only free text, and it goes to `hex` as a single argument. Terms that are empty, longer than 64 characters, contain control, bidi or zero-width characters, or start with `-` are refused.
 - Everything Hex prints is bounded and shown as plain text, with control, bidi-override and zero-width characters removed.
-- The only change outside Hex is adding or removing `hex` in the system tray's hidden list, as described above.
+- Outside Hex, Omahex changes two things, both only when asked or once as described above: it adds or removes `hex` in the system tray's hidden list (every other entry is written back unchanged, and a list it couldn't read is never written), and, for Launch at Login where Hex starts through its `hex.service` user unit, it runs `systemctl --user enable` or `disable hex.service` (no password, no `--now`). It only re-enables the unit if it was the one that disabled it.
 - No command from a script opens a terminal or asks for a password; only a click opens the log terminal.
 
 `tests/` covers this, including markup-shaped and option-shaped input.
