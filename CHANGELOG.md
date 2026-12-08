@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- A smaller panel: the choice settings (shortcut, indicator, other audio, sound theme, vocabulary boost, history) fold behind one "6 more settings…" row, with your shortcuts and where Hex runs inside it. `s` unfolds them.
+- The vocabulary moved to a page of its own, opened from its row or with `v`; Esc goes back.
+- The State and Model lines are gone: the header already says both.
+
 ## 1.0.0
 
 First release.

@@ -4,7 +4,7 @@
 
 [Hex](https://github.com/anomalyco/hex) voice dictation in the [Omarchy](https://omarchy.org) bar, with Hex's own tray icon out of the way.
 
-<img src="preview.png" alt="The Omahex panel: Hex idle with its model, shortcuts, installed models, dictation switches and choices, vocabulary, and system tiles" width="420">
+<img src="preview.png" alt="The Omahex panel: Hex idle with its installed models, dictation switches, folded settings, the vocabulary row, and system tiles" width="420">
 
 The picture uses the built-in demo data, not a real setup.
 
@@ -12,8 +12,8 @@ The picture uses the built-in demo data, not a real setup.
 - **Header**: what Hex is doing and with which model, and four buttons: paste the last dictation, open the Hex window, dictate, and start or quit Hex.
 - **Status**: state (idle, listening, transcribing), model and language, where it runs (CPU, Vulkan…), your shortcuts, and whether an update is waiting.
 - **Model**: switch among the models you have installed (`hex model use`, which never downloads). Downloading another opens Hex's own model picker.
-- **Dictation**: switches for sounds, pausing browser media, double-tap lock, freeing the microphone between dictations, and preferring a wired microphone; and choices for the shortcut mode, the indicator, what other audio does, the sound theme, the vocabulary boost and how long history is kept. Left and right change a choice.
-- **Vocabulary**: the terms Hex should spell your way, with their "sounds like" spellings; add one from the field, remove one with its button.
+- **Dictation**: switches for sounds, pausing browser media, double-tap lock, freeing the microphone between dictations, and preferring a wired microphone; and choices for the shortcut mode, the indicator, what other audio does, the sound theme, the vocabulary boost and how long history is kept. The choices stay folded behind one "6 more settings…" row (`s`) that unfolds them with your shortcuts and where Hex runs; left and right change a choice.
+- **Vocabulary**: a page of its own (`v`, or the Vocabulary row): the terms Hex should spell your way, with their "sounds like" spellings; add one from the field, remove one with its button. Esc goes back.
 - **System**: Launch at Login, Hex's tray icon, Hex's log in a terminal, and restart.
 
 ## Hex's tray icon
@@ -36,8 +36,10 @@ Omahex stands in for Hex's tray icon, so by default it hides it. Hex can hide it
 | `c` | cancel the dictation |
 | `p` | paste the last dictation |
 | `w` | open the Hex window |
+| `s` | show or hide the folded settings |
+| `v` | open the vocabulary page (Esc goes back) |
 | `a` | add a vocabulary term |
-| `x` | remove the selected term (press twice) |
+| `x` | on the vocabulary page, remove the selected term (press twice) |
 | `l` | follow Hex's log in a terminal |
 | `r` | refresh |
 | `Esc` | close |

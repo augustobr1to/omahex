@@ -15,22 +15,12 @@
   "power.quit": "Fechar o Hex",
   "start.needed": "O Hex não está rodando, então o atalho não faz nada. Clique para iniciá-lo.",
   "permissions": "Falta uma permissão ou o modelo ao Hex. Abra a janela do Hex para terminar a configuração.",
-  "row.state": "Estado",
-  "row.model": "Modelo",
   "row.backend": "Roda em",
   "row.update": "Atualização",
-  "state.idle": "parado",
-  "state.recording": "ouvindo",
-  "state.transcribing": {
-    "one": "transcrevendo",
-    "other": "transcrevendo %1 ditados"
-  },
-  "modelLanguage": "%1 · %2",
   "shortcut.none": "sem atalho",
   "update.available": "há uma versão nova",
   "section.models": "MODELO",
   "section.dictation": "DITADO",
-  "section.vocabulary": "VOCABULÁRIO",
   "section.system": "SISTEMA",
   "multilingual": "vários idiomas",
   "models.more": {
@@ -110,8 +100,21 @@
   "error.notRunning": "O Hex não está rodando",
   "error.tray": "Não foi possível mudar a bandeja: a bandeja do sistema está na barra?",
   "error.failed": "O Hex recusou isso",
-  "hint": "d ditar · c cancelar · p colar último · w janela · ←→ mudar · a adicionar termo · l logs",
+  "hint": "d ditar · p colar · s ajustes · v vocabulário · l logs",
   "confirm.quit": "Pressione de novo para fechar o Hex; o atalho para de funcionar até ele iniciar de novo",
   "confirm.restart": "Pressione de novo para reiniciar o Hex",
-  "confirm.remove": "Pressione de novo para remover %1 do vocabulário"
+  "confirm.remove": "Pressione de novo para remover %1 do vocabulário",
+  "settings.more": {
+    "one": "%1 ajuste a mais…",
+    "other": "%1 ajustes a mais…"
+  },
+  "settings.moreDetail": "atalho, indicador, áudio",
+  "settings.fewer": "Mostrar menos ajustes (s)",
+  "vocabulary.open": "Vocabulário (v)",
+  "vocabulary.count": {
+    "one": "%1 termo",
+    "other": "%1 termos"
+  },
+  "vocabulary.back": "Voltar (Esc)",
+  "hint.vocabulary": "a adicionar termo · x remover (duas vezes) · Esc voltar"
 }

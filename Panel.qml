@@ -69,10 +69,20 @@ Panel {
   readonly property int moreModelsIndex: firstModel + modelRows.length
   readonly property int firstBool: showHex ? moreModelsIndex + 1 : firstModel
   readonly property int firstChoice: firstBool + (showHex ? shownBools.length : 0)
+  // The choice settings stay folded behind one row until asked for, like
+  // the models Hex can still download.
+  property bool settingsExpanded: false
+  readonly property int settingsToggleIndex: firstChoice + (showHex && settingsExpanded ? shownChoices.length : 0)
+  readonly property int vocabIndex: settingsToggleIndex + (showHex && shownChoices.length > 0 ? 1 : 0)
+  readonly property int firstSystem: showHex ? vocabIndex + 1 : firstModel
+  // "main", or "vocabulary": the vocabulary has a page of its own.
+  property string page: "main"
   readonly property var vocabRows: showHex ? hex.vocabulary.entries : []
-  readonly property int firstVocab: firstChoice + (showHex ? shownChoices.length : 0)
-  readonly property int firstSystem: firstVocab + vocabRows.length
-  readonly property int lastIndex: firstSystem + systemTiles.length - 1
+  readonly property int backIndex: 0
+  readonly property int firstTerm: 1
+  readonly property int lastIndex: page === "vocabulary"
+    ? firstTerm + vocabRows.length - 1
+    : firstSystem + systemTiles.length - 1
   property int cursor: dictateIndex
   property bool cursorActive: false
   property string demoState: ""
@@ -80,8 +90,8 @@ Panel {
   // "quit", "restart" or "term:<term>".
   property string armed: ""
 
-  readonly property string selectedChoice: cursor >= firstChoice && cursor < firstVocab ? shownChoices[cursor - firstChoice] : ""
-  readonly property var selectedTerm: cursor >= firstVocab && cursor < firstSystem ? vocabRows[cursor - firstVocab] : null
+  readonly property string selectedChoice: page === "main" && settingsExpanded && cursor >= firstChoice && cursor < settingsToggleIndex ? shownChoices[cursor - firstChoice] : ""
+  readonly property var selectedTerm: page === "vocabulary" && cursor >= firstTerm && cursor - firstTerm < vocabRows.length ? vocabRows[cursor - firstTerm] : null
 
   readonly property bool vertical: bar ? bar.vertical : false
   readonly property string labelMode: String(setting("label", "Off"))
@@ -146,6 +156,10 @@ Panel {
   }
 
   function activate() {
+    if (page === "vocabulary") {
+      if (cursor === backIndex) showPage("main")
+      return
+    }
     if (cursor === pasteIndex) pasteLast()
     else if (cursor === windowIndex) openWindow("")
     else if (cursor === dictateIndex) hex.dictation("toggle")
@@ -153,9 +167,26 @@ Panel {
     else if (cursor < moreModelsIndex) hex.useModel(modelRows[cursor - firstModel].id)
     else if (cursor === moreModelsIndex) openWindow("models")
     else if (cursor < firstChoice) hex.toggleSetting(shownBools[cursor - firstBool].key)
-    else if (cursor < firstVocab) hex.cycleSetting(selectedChoice, 1)
-    else if (cursor < firstSystem) return
+    else if (cursor < settingsToggleIndex) hex.cycleSetting(selectedChoice, 1)
+    else if (cursor === settingsToggleIndex && cursor < vocabIndex) toggleSettings()
+    else if (cursor === vocabIndex && cursor < firstSystem) showPage("vocabulary")
     else systemAction(systemTiles[cursor - firstSystem].name)
+  }
+
+  function toggleSettings() {
+    settingsExpanded = !settingsExpanded
+    // Keep the cursor on the row that was pressed, which moves as rows fold.
+    cursor = settingsToggleIndex
+  }
+
+  // Switch between the main page and the vocabulary page. Back lands on the
+  // vocabulary row it came from.
+  function showPage(name) {
+    page = name
+    armed = ""
+    if (panel.loadedContent) panel.loadedContent.flick.contentY = 0
+    if (name === "vocabulary") cursor = vocabRows.length > 0 ? firstTerm : backIndex
+    else { cursor = vocabIndex; if (panel.loadedContent) Qt.callLater(function() { omahex.ensureVisible(panel.loadedContent.vocabRow) }) }
   }
 
   function systemAction(name) {
@@ -226,6 +257,8 @@ Panel {
 
   onOpenedChanged: if (opened) {
     cursorActive = false
+    page = "main"
+    settingsExpanded = false
     cursor = dictateIndex
     if (panel.loadedContent) panel.loadedContent.flick.contentY = 0
     Qt.callLater(function() { if (panel.loadedContent) panel.loadedContent.forceActiveFocus() })
@@ -233,6 +266,7 @@ Panel {
     panel.loadedContent.termField.text = ""
   }
   onLastIndexChanged: if (cursor > lastIndex) cursor = lastIndex
+  onShowHexChanged: if (!showHex && page !== "main") page = "main"
   onCursorChanged: armed = ""
 
   Timer {
@@ -347,12 +381,17 @@ Panel {
       id: keys
       property alias flick: flick
       property alias termField: termField
+      property alias vocabRow: vocabRow
       blocked: termField.activeFocus
       anchors.fill: parent
       implicitHeight: column.implicitHeight
       onMoveRequested: function(dx, dy) { omahex.moveCursor(dx, dy) }
       onActivateRequested: { if (!omahex.cursorActive) omahex.cursorActive = true; else omahex.activate() }
-      onCloseRequested: { if (omahex.armed !== "") omahex.armed = ""; else omahex.close() }
+      onCloseRequested: {
+        if (omahex.armed !== "") omahex.armed = ""
+        else if (omahex.page !== "main") omahex.showPage("main")
+        else omahex.close()
+      }
       onTabRequested: function(direction) { omahex.switchPanel(direction) }
       onTextKey: function(t) {
         var k = t.toLowerCase()
@@ -362,8 +401,13 @@ Panel {
         else if (k === "w") omahex.openWindow("")
         else if (k === "l") { hex.openLogs(); omahex.close() }
         else if (k === "r") { hex.refresh(); hex.readDetails() }
-        else if (k === "x") omahex.removeSelectedTerm()
-        else if (k === "a" && termField.visible) termField.forceActiveFocus()
+        else if (k === "x" && omahex.page === "vocabulary") omahex.removeSelectedTerm()
+        else if (k === "s" && omahex.page === "main" && omahex.showHex && omahex.shownChoices.length > 0) omahex.toggleSettings()
+        else if (k === "v" && omahex.page === "main" && omahex.showHex) omahex.showPage("vocabulary")
+        else if (k === "a" && omahex.showHex) {
+          if (omahex.page !== "vocabulary") omahex.showPage("vocabulary")
+          termField.forceActiveFocus()
+        }
       }
 
       Flickable {
@@ -466,243 +510,286 @@ Panel {
             onClicked: hex.lifecycle("start")
           }
 
-          PanelSeparator { foreground: omahex.foreground; visible: omahex.showHex }
-
-          // What Hex is doing and with what.
           Column {
-            visible: omahex.showHex
+            id: mainPage
+            visible: omahex.page === "main"
             width: parent.width
-            spacing: Style.space(8)
+            spacing: Style.space(14)
+
+            // The header already says what Hex is doing and with which model.
+            Column {
+              visible: omahex.showHex && hex.status.update
+              width: parent.width
+              spacing: Style.space(8)
 
             ValueRow {
-              label: strings.t("row.state")
-              value: hex.status.capture === "idle" ? strings.t("state.idle")
-                : hex.status.capture === "recording" ? strings.t("state.recording")
-                : hex.status.capture === "transcribing" ? strings.tn("state.transcribing", Math.max(1, hex.status.pending)).arg(Commons.I18n.formatNumber(Math.max(1, hex.status.pending)))
-                : hex.status.captureState
-              alarming: hex.status.capture === "recording"
-            }
-
-            ValueRow {
-              visible: hex.status.modelName !== ""
-              label: strings.t("row.model")
-              value: hex.status.language !== "" ? strings.t("modelLanguage").arg(hex.status.modelName).arg(hex.status.language.toUpperCase()) : hex.status.modelName
-            }
-
-            ValueRow {
-              visible: hex.status.backend !== ""
-              label: strings.t("row.backend")
-              value: hex.status.backend.toUpperCase()
-            }
-
-            Repeater {
-              model: hex.status.shortcuts
-
-              ValueRow {
-                required property var modelData
-                visible: modelData.name !== ""
-                label: modelData.name
-                value: modelData.trigger !== "" ? modelData.trigger : strings.t("shortcut.none")
+                visible: hex.status.update
+                label: strings.t("row.update")
+                value: strings.t("update.available")
               }
             }
 
-            ValueRow {
-              visible: hex.status.update
-              label: strings.t("row.update")
-              value: strings.t("update.available")
+            PanelSeparator { foreground: omahex.foreground; visible: omahex.showHex }
+
+            PanelSectionHeader {
+              visible: omahex.showHex
+              text: strings.t("section.models")
+              foreground: omahex.foreground
+              fontFamily: omahex.fontFamily
             }
-          }
 
-          PanelSeparator { foreground: omahex.foreground; visible: omahex.showHex }
+            Column {
+              visible: omahex.showHex
+              width: parent.width
+              spacing: Style.space(4)
 
-          PanelSectionHeader {
-            visible: omahex.showHex
-            text: strings.t("section.models")
-            foreground: omahex.foreground
-            fontFamily: omahex.fontFamily
-          }
+              Repeater {
+                model: omahex.modelRows
 
-          Column {
-            visible: omahex.showHex
-            width: parent.width
-            spacing: Style.space(4)
-
-            Repeater {
-              model: omahex.modelRows
+                PickRow {
+                  required property var modelData
+                  required property int index
+                  width: parent ? parent.width : 0
+                  glyph: modelData.selected ? "\u{F012C}" : "\u{F09D1}"
+                  title: modelData.name
+                  detail: (modelData.multilingual ? strings.t("multilingual") : modelData.languages.join(" ").toUpperCase()) + (modelData.size !== "" ? " · " + modelData.size : "")
+                  on: modelData.selected || hex.status.modelId === modelData.id
+                  hasCursor: omahex.cursorActive && omahex.cursor === omahex.firstModel + index
+                  onHovered: omahex.hoverAt(omahex.firstModel + index)
+                  onClicked: hex.useModel(modelData.id)
+                }
+              }
 
               PickRow {
-                required property var modelData
-                required property int index
-                width: parent ? parent.width : 0
-                glyph: modelData.selected ? "\u{F012C}" : "\u{F09D1}"
-                title: modelData.name
-                detail: (modelData.multilingual ? strings.t("multilingual") : modelData.languages.join(" ").toUpperCase()) + (modelData.size !== "" ? " · " + modelData.size : "")
-                on: modelData.selected || hex.status.modelId === modelData.id
-                hasCursor: omahex.cursorActive && omahex.cursor === omahex.firstModel + index
-                onHovered: omahex.hoverAt(omahex.firstModel + index)
-                onClicked: hex.useModel(modelData.id)
+                width: parent.width
+                glyph: "\u{F0415}"
+                title: hex.models.available > 0 ? strings.tn("models.more", hex.models.available).arg(Commons.I18n.formatNumber(hex.models.available)) : strings.t("models.manage")
+                detail: strings.t("models.inHex")
+                on: false
+                hasCursor: omahex.cursorActive && omahex.cursor === omahex.moreModelsIndex
+                onHovered: omahex.hoverAt(omahex.moreModelsIndex)
+                onClicked: omahex.openWindow("models")
               }
             }
+
+            PanelSectionHeader {
+              visible: omahex.showHex && omahex.shownBools.length > 0
+              text: strings.t("section.dictation")
+              foreground: omahex.foreground
+              fontFamily: omahex.fontFamily
+            }
+
+            Grid {
+              id: boolGrid
+              visible: omahex.showHex && omahex.shownBools.length > 0
+              width: parent.width
+              columns: Math.min(3, Math.max(1, omahex.shownBools.length))
+              spacing: Style.space(8)
+
+              Repeater {
+                model: omahex.shownBools
+
+                Tile {
+                  required property var modelData
+                  required property int index
+                  width: (boolGrid.width - boolGrid.spacing * (boolGrid.columns - 1)) / boolGrid.columns
+                  glyph: modelData.glyph
+                  title: strings.t("setting." + modelData.key)
+                  description: strings.t("setting." + modelData.key + ".description")
+                  on: hex.setting(modelData.key) === true
+                  hasCursor: omahex.cursorActive && omahex.cursor === omahex.firstBool + index
+                  onHovered: omahex.hoverAt(omahex.firstBool + index)
+                  onClicked: hex.toggleSetting(modelData.key)
+                }
+              }
+            }
+
+            Column {
+              visible: omahex.showHex && omahex.shownChoices.length > 0
+              width: parent.width
+              spacing: Style.space(4)
+
+              Column {
+                visible: omahex.settingsExpanded
+                width: parent.width
+                spacing: Style.space(4)
+
+                Repeater {
+                  model: omahex.shownChoices
+
+                  ChoiceRow {
+                    required property var modelData
+                    required property int index
+                    width: parent ? parent.width : 0
+                    label: strings.t("setting." + modelData)
+                    description: strings.t("setting." + modelData + ".description")
+                    value: omahex.choiceText(modelData, String(hex.setting(modelData) || ""))
+                    hasCursor: omahex.cursorActive && omahex.cursor === omahex.firstChoice + index
+                    onHovered: omahex.hoverAt(omahex.firstChoice + index)
+                    onStep: function(direction) { hex.cycleSetting(modelData, direction) }
+                  }
+                }
+
+                Column {
+                  width: parent.width
+                  leftPadding: Style.space(8)
+                  rightPadding: Style.space(8)
+                  topPadding: Style.space(4)
+                  spacing: Style.space(6)
+
+                  Repeater {
+                    model: hex.status.shortcuts
+
+                    ValueRow {
+                      required property var modelData
+                      width: parent ? parent.width - Style.space(16) : 0
+                      visible: modelData.name !== ""
+                      label: modelData.name
+                      value: modelData.trigger !== "" ? modelData.trigger : strings.t("shortcut.none")
+                    }
+                  }
+
+                  ValueRow {
+                    width: parent ? parent.width - Style.space(16) : 0
+                    visible: hex.status.backend !== ""
+                    label: strings.t("row.backend")
+                    value: hex.status.backend.toUpperCase()
+                  }
+                }
+              }
+
+              PickRow {
+                width: parent.width
+                glyph: omahex.settingsExpanded ? "\u{F0143}" : "\u{F0415}"
+                title: omahex.settingsExpanded ? strings.t("settings.fewer")
+                  : strings.tn("settings.more", omahex.shownChoices.length).arg(Commons.I18n.formatNumber(omahex.shownChoices.length))
+                detail: omahex.settingsExpanded ? "" : strings.t("settings.moreDetail")
+                on: false
+                hasCursor: omahex.cursorActive && omahex.cursor === omahex.settingsToggleIndex
+                onHovered: omahex.hoverAt(omahex.settingsToggleIndex)
+                onClicked: omahex.toggleSettings()
+              }
+            }
+
+            // The vocabulary lives on its own page.
+            PickRow {
+              id: vocabRow
+              visible: omahex.showHex
+              width: parent.width
+              glyph: "\u{F061D}"
+              title: strings.t("vocabulary.open")
+              detail: strings.tn("vocabulary.count", omahex.vocabRows.length).arg(Commons.I18n.formatNumber(omahex.vocabRows.length)) + "  \u{F0142}"
+              on: false
+              hasCursor: omahex.cursorActive && omahex.cursor === omahex.vocabIndex
+              onHovered: omahex.hoverAt(omahex.vocabIndex)
+              onClicked: omahex.showPage("vocabulary")
+            }
+
+            PanelSeparator { foreground: omahex.foreground; visible: hex.installed }
+
+            PanelSectionHeader {
+              visible: hex.installed
+              text: strings.t("section.system")
+              foreground: omahex.foreground
+              fontFamily: omahex.fontFamily
+            }
+
+            Grid {
+              id: systemGrid
+              visible: hex.installed
+              width: parent.width
+              columns: omahex.systemTiles.length
+              spacing: Style.space(8)
+
+              Repeater {
+                model: omahex.systemTiles
+
+                Tile {
+                  required property var modelData
+                  required property int index
+                  width: (systemGrid.width - systemGrid.spacing * (systemGrid.columns - 1)) / systemGrid.columns
+                  glyph: modelData.name === "tray" && !hex.trayHiddenNow ? "\u{F1294}" : modelData.glyph
+                  title: strings.t("system." + modelData.name)
+                  description: modelData.name === "tray"
+                    ? (hex.trayHiddenNow ? strings.t("system.tray.hidden") : strings.t("system.tray.shown"))
+                    : strings.t("system." + modelData.name + ".description")
+                  on: omahex.systemOn(modelData.name)
+                  hasCursor: omahex.cursorActive && omahex.cursor === omahex.firstSystem + index
+                  onHovered: omahex.hoverAt(omahex.firstSystem + index)
+                  onClicked: omahex.systemAction(modelData.name)
+                }
+              }
+            }
+          }
+
+          Column {
+            id: vocabPage
+            visible: omahex.page === "vocabulary" && omahex.showHex
+            width: parent.width
+            spacing: Style.space(14)
+
+            PanelSeparator { foreground: omahex.foreground }
 
             PickRow {
               width: parent.width
-              glyph: "\u{F0415}"
-              title: hex.models.available > 0 ? strings.tn("models.more", hex.models.available).arg(Commons.I18n.formatNumber(hex.models.available)) : strings.t("models.manage")
-              detail: strings.t("models.inHex")
+              glyph: "\u{F0141}"
+              title: strings.t("vocabulary.back")
+              detail: strings.tn("vocabulary.count", omahex.vocabRows.length).arg(Commons.I18n.formatNumber(omahex.vocabRows.length))
               on: false
-              hasCursor: omahex.cursorActive && omahex.cursor === omahex.moreModelsIndex
-              onHovered: omahex.hoverAt(omahex.moreModelsIndex)
-              onClicked: omahex.openWindow("models")
+              hasCursor: omahex.cursorActive && omahex.cursor === omahex.backIndex
+              onHovered: omahex.hoverAt(omahex.backIndex)
+              onClicked: omahex.showPage("main")
             }
-          }
 
-          PanelSectionHeader {
-            visible: omahex.showHex && omahex.shownBools.length > 0
-            text: strings.t("section.dictation")
-            foreground: omahex.foreground
-            fontFamily: omahex.fontFamily
-          }
+            Text {
+              visible: omahex.showHex && omahex.vocabRows.length === 0
+              width: parent.width
+              textFormat: Text.PlainText
+              text: strings.t("vocabulary.empty")
+              color: omahex.dim
+              font.family: omahex.fontFamily
+              font.pixelSize: Style.font.bodySmall
+              wrapMode: Text.WordWrap
+            }
 
-          Grid {
-            id: boolGrid
-            visible: omahex.showHex && omahex.shownBools.length > 0
-            width: parent.width
-            columns: Math.min(3, Math.max(1, omahex.shownBools.length))
-            spacing: Style.space(8)
+            Column {
+              visible: omahex.showHex && omahex.vocabRows.length > 0
+              width: parent.width
+              spacing: Style.space(2)
 
-            Repeater {
-              model: omahex.shownBools
+              Repeater {
+                model: omahex.vocabRows
 
-              Tile {
-                required property var modelData
-                required property int index
-                width: (boolGrid.width - boolGrid.spacing * (boolGrid.columns - 1)) / boolGrid.columns
-                glyph: modelData.glyph
-                title: strings.t("setting." + modelData.key)
-                description: strings.t("setting." + modelData.key + ".description")
-                on: hex.setting(modelData.key) === true
-                hasCursor: omahex.cursorActive && omahex.cursor === omahex.firstBool + index
-                onHovered: omahex.hoverAt(omahex.firstBool + index)
-                onClicked: hex.toggleSetting(modelData.key)
+                TermRow {
+                  required property var modelData
+                  required property int index
+                  width: parent ? parent.width : 0
+                  term: modelData.term
+                  soundsLike: modelData.soundsLike.join(", ")
+                  hasCursor: omahex.cursorActive && omahex.cursor === omahex.firstTerm + index
+                  onHovered: omahex.hoverAt(omahex.firstTerm + index)
+                  onRemove: omahex.removeTerm(modelData.term)
+                }
               }
             }
-          }
 
-          Column {
-            visible: omahex.showHex && omahex.shownChoices.length > 0
-            width: parent.width
-            spacing: Style.space(4)
-
-            Repeater {
-              model: omahex.shownChoices
-
-              ChoiceRow {
-                required property var modelData
-                required property int index
-                width: parent ? parent.width : 0
-                label: strings.t("setting." + modelData)
-                description: strings.t("setting." + modelData + ".description")
-                value: omahex.choiceText(modelData, String(hex.setting(modelData) || ""))
-                hasCursor: omahex.cursorActive && omahex.cursor === omahex.firstChoice + index
-                onHovered: omahex.hoverAt(omahex.firstChoice + index)
-                onStep: function(direction) { hex.cycleSetting(modelData, direction) }
+            TextField {
+              id: termField
+              visible: omahex.showHex
+              width: parent.width
+              foreground: omahex.foreground
+              placeholderText: strings.t("vocabulary.placeholder")
+              maximumLength: 64
+              onAccepted: {
+                if (Model.safeTerm(text) !== "" && hex.vocabularyChange("add", text)) text = ""
+                keys.forceActiveFocus()
               }
-            }
-          }
-
-          PanelSeparator { foreground: omahex.foreground; visible: omahex.showHex }
-
-          PanelSectionHeader {
-            visible: omahex.showHex
-            text: strings.t("section.vocabulary")
-            foreground: omahex.foreground
-            fontFamily: omahex.fontFamily
-          }
-
-          Text {
-            visible: omahex.showHex && omahex.vocabRows.length === 0
-            width: parent.width
-            textFormat: Text.PlainText
-            text: strings.t("vocabulary.empty")
-            color: omahex.dim
-            font.family: omahex.fontFamily
-            font.pixelSize: Style.font.bodySmall
-            wrapMode: Text.WordWrap
-          }
-
-          Column {
-            visible: omahex.showHex && omahex.vocabRows.length > 0
-            width: parent.width
-            spacing: Style.space(2)
-
-            Repeater {
-              model: omahex.vocabRows
-
-              TermRow {
-                required property var modelData
-                required property int index
-                width: parent ? parent.width : 0
-                term: modelData.term
-                soundsLike: modelData.soundsLike.join(", ")
-                hasCursor: omahex.cursorActive && omahex.cursor === omahex.firstVocab + index
-                onHovered: omahex.hoverAt(omahex.firstVocab + index)
-                onRemove: omahex.removeTerm(modelData.term)
-              }
-            }
-          }
-
-          TextField {
-            id: termField
-            visible: omahex.showHex
-            width: parent.width
-            foreground: omahex.foreground
-            placeholderText: strings.t("vocabulary.placeholder")
-            maximumLength: 64
-            onAccepted: {
-              if (Model.safeTerm(text) !== "" && hex.vocabularyChange("add", text)) text = ""
-              keys.forceActiveFocus()
-            }
-            Keys.onPressed: function(event) {
-              if (event.key === Qt.Key_Escape || event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
-                if (event.key === Qt.Key_Escape && termField.text !== "") termField.text = ""
-                else keys.forceActiveFocus()
-                event.accepted = true
-              }
-            }
-          }
-
-          PanelSeparator { foreground: omahex.foreground; visible: hex.installed }
-
-          PanelSectionHeader {
-            visible: hex.installed
-            text: strings.t("section.system")
-            foreground: omahex.foreground
-            fontFamily: omahex.fontFamily
-          }
-
-          Grid {
-            id: systemGrid
-            visible: hex.installed
-            width: parent.width
-            columns: omahex.systemTiles.length
-            spacing: Style.space(8)
-
-            Repeater {
-              model: omahex.systemTiles
-
-              Tile {
-                required property var modelData
-                required property int index
-                width: (systemGrid.width - systemGrid.spacing * (systemGrid.columns - 1)) / systemGrid.columns
-                glyph: modelData.name === "tray" && !hex.trayHiddenNow ? "\u{F1294}" : modelData.glyph
-                title: strings.t("system." + modelData.name)
-                description: modelData.name === "tray"
-                  ? (hex.trayHiddenNow ? strings.t("system.tray.hidden") : strings.t("system.tray.shown"))
-                  : strings.t("system." + modelData.name + ".description")
-                on: omahex.systemOn(modelData.name)
-                hasCursor: omahex.cursorActive && omahex.cursor === omahex.firstSystem + index
-                onHovered: omahex.hoverAt(omahex.firstSystem + index)
-                onClicked: omahex.systemAction(modelData.name)
+              Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Escape || event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+                  if (event.key === Qt.Key_Escape && termField.text !== "") termField.text = ""
+                  else keys.forceActiveFocus()
+                  event.accepted = true
+                }
               }
             }
           }
@@ -712,7 +799,7 @@ Panel {
             width: parent.width
             topPadding: Style.space(2)
             textFormat: Text.PlainText
-            text: strings.t("hint")
+            text: omahex.page === "vocabulary" ? strings.t("hint.vocabulary") : strings.t("hint")
             color: omahex.dim
             font.family: omahex.fontFamily
             font.pixelSize: Style.font.caption
