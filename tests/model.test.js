@@ -152,7 +152,10 @@ test("tray: only Hex's entry is added or removed, everything else stays", () => 
   assert.deepEqual(plain(M.hiddenWith(["a", "b"], true)), ["a", "b", "hex"])
   assert.deepEqual(plain(M.hiddenWith(["a", "hex", "b"], false)), ["a", "b"])
   assert.deepEqual(plain(M.hiddenWith(["hex"], true)), ["hex"])
-  assert.deepEqual(plain(M.hiddenWith(null, true)), ["hex"])
+  // An unknown list is never written over.
+  assert.equal(M.hiddenWith(null, true), null)
+  assert.equal(M.hiddenWith(undefined, false), null)
+  assert.deepEqual([...M.trayWriteCommand(null, true)], [])
   assert.deepEqual([...M.trayWriteCommand(["a"], true)], ["omarchy-shell", "shell", "setBarWidget", "omarchy.tray", "hidden", '["a","hex"]', "{}"])
   assert.deepEqual([...M.trayReadCommand()], ["omarchy", "bar", "get", "omarchy.tray", "hidden"])
 })
@@ -184,4 +187,27 @@ test("the systemd unit state is read as one known word", () => {
   assert.equal(M.parseUnitState("not-found"), "")
   assert.equal(M.parseUnitState(""), "")
   assert.deepEqual([...M.unitStateCommand()], ["systemctl", "--user", "is-enabled", "hex.service"])
+})
+
+test("the tray list resolves to [] only when the tray itself answered", () => {
+  // Key present.
+  assert.deepEqual(plain(M.resolveHidden('["a"]', 0, "", 1)), ["a"])
+  // Key absent, tray present and readable: empty list.
+  assert.deepEqual(plain(M.resolveHidden("", 1, "omarchy.tray\n", 0)), [])
+  // Key absent and the probe failed (no tray, file mid-write, timeout): unknown.
+  assert.equal(M.resolveHidden("", 1, "", 1), null)
+  assert.equal(M.resolveHidden("", 1, "something else", 0), null)
+  // A read that answered with garbage is unknown, whatever the probe says.
+  assert.equal(M.resolveHidden("{\"broken", 0, "omarchy.tray", 0), null)
+  assert.equal(M.resolveHidden("partial output", 1, "omarchy.tray", 0), null)
+  // A timed-out read (no output, killed) with a failed probe stays unknown.
+  assert.equal(M.resolveHidden("", -1, "", -1), null)
+  assert.deepEqual([...M.trayProbeCommand()], ["omarchy", "bar", "get", "omarchy.tray", "id"])
+})
+
+test("model sizes split into a number and a unit", () => {
+  assert.deepEqual(plain(M.parseSize("731 MB")), { value: 731, decimals: 0, unit: "MB" })
+  assert.deepEqual(plain(M.parseSize("1.6 GB")), { value: 1.6, decimals: 1, unit: "GB" })
+  assert.deepEqual(plain(M.parseSize("12KB")), { value: 12, decimals: 0, unit: "KB" })
+  for (const bad of ["", "big", "1.6 PB", "<b>1 GB</b>", "1..6 GB", "9999999 GB"]) assert.equal(M.parseSize(bad), null, bad)
 })

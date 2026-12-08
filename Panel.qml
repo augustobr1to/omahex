@@ -93,6 +93,9 @@ Panel {
   readonly property string selectedChoice: page === "main" && settingsExpanded && cursor >= firstChoice && cursor < settingsToggleIndex ? shownChoices[cursor - firstChoice] : ""
   readonly property var selectedTerm: page === "vocabulary" && cursor >= firstTerm && cursor - firstTerm < vocabRows.length ? vocabRows[cursor - firstTerm] : null
 
+  // Chevrons that mean forward and back swap in right-to-left languages.
+  readonly property string forwardGlyph: Commons.I18n.rightToLeft ? "\u{F0141}" : "\u{F0142}"
+  readonly property string backGlyph: Commons.I18n.rightToLeft ? "\u{F0142}" : "\u{F0141}"
   readonly property bool vertical: bar ? bar.vertical : false
   readonly property string labelMode: String(setting("label", "Off"))
   readonly property string barLabel: {
@@ -221,6 +224,16 @@ Panel {
     omahex.settings = entry
     if (omahex.bar && omahex.bar.shell && typeof omahex.bar.shell.updateEntryInline === "function")
       omahex.bar.shell.updateEntryInline(omahex.moduleName, entry)
+  }
+
+  // A model's languages and size, as one whole string so a translation can
+  // order them; the size takes the language's number format.
+  function modelDetail(model) {
+    var languages = model.multilingual ? strings.t("multilingual") : model.languages.join(" ").toUpperCase()
+    var size = Model.parseSize(model.size)
+    if (!size) return languages
+    var sizeText = strings.t("model.size").arg(Commons.I18n.formatNumber(size.value, size.decimals)).arg(size.unit)
+    return strings.t("model.detail").arg(languages).arg(sizeText)
   }
 
   function choiceText(key, value) {
@@ -554,7 +567,7 @@ Panel {
                   width: parent ? parent.width : 0
                   glyph: modelData.selected ? "\u{F012C}" : "\u{F09D1}"
                   title: modelData.name
-                  detail: (modelData.multilingual ? strings.t("multilingual") : modelData.languages.join(" ").toUpperCase()) + (modelData.size !== "" ? " · " + modelData.size : "")
+                  detail: omahex.modelDetail(modelData)
                   on: modelData.selected || hex.status.modelId === modelData.id
                   hasCursor: omahex.cursorActive && omahex.cursor === omahex.firstModel + index
                   onHovered: omahex.hoverAt(omahex.firstModel + index)
@@ -680,7 +693,7 @@ Panel {
               width: parent.width
               glyph: "\u{F061D}"
               title: strings.t("vocabulary.open")
-              detail: strings.tn("vocabulary.count", omahex.vocabRows.length).arg(Commons.I18n.formatNumber(omahex.vocabRows.length)) + "  \u{F0142}"
+              detail: strings.t("detail.forward").arg(strings.tn("vocabulary.count", omahex.vocabRows.length).arg(Commons.I18n.formatNumber(omahex.vocabRows.length))).arg(omahex.forwardGlyph)
               on: false
               hasCursor: omahex.cursorActive && omahex.cursor === omahex.vocabIndex
               onHovered: omahex.hoverAt(omahex.vocabIndex)
@@ -734,7 +747,7 @@ Panel {
 
             PickRow {
               width: parent.width
-              glyph: "\u{F0141}"
+              glyph: omahex.backGlyph
               title: strings.t("vocabulary.back")
               detail: strings.tn("vocabulary.count", omahex.vocabRows.length).arg(Commons.I18n.formatNumber(omahex.vocabRows.length))
               on: false
@@ -905,7 +918,8 @@ Panel {
 
     Text {
       id: pickGlyph
-      x: Style.space(8)
+      anchors.left: parent.left
+      anchors.leftMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: pick.glyph
@@ -916,6 +930,8 @@ Panel {
 
     Text {
       id: pickTitle
+      // Explicit, so right-to-left layouts mirror it to the right edge.
+      horizontalAlignment: Text.AlignLeft
       anchors.left: pickGlyph.right
       anchors.leftMargin: Style.space(10)
       anchors.right: pickDetail.left
@@ -973,7 +989,10 @@ Panel {
 
     Text {
       id: choiceLabel
-      x: Style.space(8)
+      // Explicit, so right-to-left layouts mirror it to the right edge.
+      horizontalAlignment: Text.AlignLeft
+      anchors.left: parent.left
+      anchors.leftMargin: Style.space(8)
       width: parent.width * omahex.labelColumnRatio
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
@@ -1040,7 +1059,10 @@ Panel {
 
     Text {
       id: termText
-      x: Style.space(8)
+      // Explicit, so right-to-left layouts mirror it to the right edge.
+      horizontalAlignment: Text.AlignLeft
+      anchors.left: parent.left
+      anchors.leftMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
       width: Math.min(implicitWidth, parent.width * 0.5)
       textFormat: Text.PlainText
@@ -1057,6 +1079,7 @@ Panel {
       anchors.right: removeButton.left
       anchors.rightMargin: Style.space(6)
       anchors.verticalCenter: parent.verticalCenter
+      horizontalAlignment: Text.AlignLeft
       textFormat: Text.PlainText
       text: termRow.soundsLike !== "" ? strings.t("vocabulary.soundsLike").arg(termRow.soundsLike) : ""
       color: omahex.dim
@@ -1089,6 +1112,9 @@ Panel {
 
     Text {
       id: rowLabel
+      // Explicit, so right-to-left layouts mirror it to the right edge.
+      horizontalAlignment: Text.AlignLeft
+      anchors.left: parent.left
       width: parent.width * omahex.labelColumnRatio
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText

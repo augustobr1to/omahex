@@ -116,5 +116,8 @@
     "other": "%1 terms"
   },
   "vocabulary.back": "Back (Esc)",
-  "hint.vocabulary": "a add term · x remove (twice) · Esc back"
+  "hint.vocabulary": "a add term · x remove (twice) · Esc back",
+  "model.detail": "%1 · %2",
+  "model.size": "%1 %2",
+  "detail.forward": "%1  %2"
 }

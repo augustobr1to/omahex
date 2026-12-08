@@ -8,7 +8,8 @@ import "Model.js" as Model
 // so a Hex that stops answering can't block later commands.
 //
 // Polling: `hex status --json` is a local call over Hex's owner-only socket.
-// It runs every refreshIntervalSec (default 4) while the panel is closed,
+// It runs every refreshIntervalSec (default 15, three times that while Hex
+// isn't running) while the panel is closed,
 // every 2 seconds while it is open, and every second while a dictation
 // records or transcribes, so the bar icon follows the microphone. Settings,
 // models, vocabulary, Launch at Login and the tray state are read when the
@@ -26,7 +27,7 @@ Item {
 
   readonly property int idleInterval: {
     var s = Number(settings && settings.refreshIntervalSec)
-    return Math.max(2, Math.min(600, isFinite(s) && s > 0 ? s : 4)) * 1000
+    return Math.max(2, Math.min(600, isFinite(s) && s > 0 ? s : 15)) * 1000
   }
   readonly property bool hideTraySetting: !(settings && settings.hideHexTray === false)
   readonly property bool trayManaged: !!(settings && settings.trayManaged === true)
@@ -108,7 +109,7 @@ Item {
   // The slower reads: what the panel's sections show.
   function readDetails() {
     if (demoing || !probed || !installed) return
-    trayReadRun.start(Model.trayReadCommand())
+    readTray()
     launchRun.start(Model.launchCommand(""))
     unitRun.start(Model.unitStateCommand())
     if (!running) return
@@ -210,13 +211,56 @@ Item {
   // Add or remove Hex in the Omarchy tray's hidden list, and only that.
   // quiet: the automatic default, which says nothing when the tray isn't on
   // the bar at all.
+  //
+  // The list is read again right before writing, and a list that can't be
+  // read is never written: the write would replace every other hidden item.
   function setTrayHidden(hide, quiet) {
-    if (demoing) { trayHidden = Model.hiddenWith(trayHidden, hide); trayHandled(hide); return true }
-    if (!probed) return false
-    if (!trayWriteRun.start(Model.trayWriteCommand(trayHidden, hide))) return false
-    trayWriteRun.hide = hide
-    trayWriteRun.quiet = quiet === true
+    if (demoing) {
+      var next = Model.hiddenWith(trayHidden, hide)
+      if (next !== null) { trayHidden = next; trayHandled(hide) }
+      return next !== null
+    }
+    if (!probed || trayWriteRun.running || _trayWrite !== null) return false
+    _trayWrite = { hide: hide, quiet: quiet === true }
+    readTray()
     return true
+  }
+
+  // A write waiting for the fresh read: { hide, quiet }, or null.
+  property var _trayWrite: null
+  property string _trayOut: ""
+  property int _trayExit: -1
+
+  function readTray() {
+    if (demoing || !probed) return
+    if (!trayReadRun.start(Model.trayReadCommand()) && !trayReadRun.running && !trayProbeRun.running) {
+      // Neither read could start; drop a waiting write rather than guess.
+      trayResolved(null)
+    }
+  }
+
+  function trayResolved(list) {
+    trayHidden = list
+    trayRead = true
+    var pending = _trayWrite
+    _trayWrite = null
+    if (pending !== null) {
+      var command = Model.trayWriteCommand(list, pending.hide)
+      if (command.length === 0 || !trayWriteRun.start(command)) {
+        if (!pending.quiet) lastError = "tray"
+        return
+      }
+      trayWriteRun.hide = pending.hide
+      trayWriteRun.quiet = pending.quiet
+      return
+    }
+    // The default: hide Hex's tray icon once, the first time Omahex runs.
+    // After that the user's choice stands, wherever it was made. Only on a
+    // list that was actually read.
+    if (list !== null && !trayManaged && hideTraySetting) {
+      if (trayHiddenNow) trayHandled(true)
+      else setTrayHidden(true, true)
+    }
   }
 
   onPanelOpenChanged: if (panelOpen) { refresh(); readDetails() }
@@ -225,7 +269,8 @@ Item {
   Component.onCompleted: if (demoing) applyDemo()
 
   Timer {
-    interval: root.active ? 1000 : root.panelOpen ? 2000 : root.idleInterval
+    // A stopped Hex is looked for three times less often.
+    interval: root.active ? 1000 : root.panelOpen ? 2000 : root.running ? root.idleInterval : root.idleInterval * 3
     running: !root.demoing && root.probed && root.installed
     repeat: true
     triggeredOnStart: true
@@ -256,7 +301,7 @@ Item {
       if (root.installed) {
         root.refresh()
         // The tray is read once at start, so the default can be applied.
-        trayReadRun.start(Model.trayReadCommand())
+        root.readTray()
       }
     }
   }
@@ -311,14 +356,23 @@ Item {
     id: trayReadRun
     onFinished: function(exitCode, out, err) {
       if (root.demoing) return
-      root.trayHidden = Model.parseHidden(out, exitCode)
-      root.trayRead = true
-      // The default: hide Hex's tray icon once, the first time Omahex runs.
-      // After that the user's choice stands, wherever it was made.
-      if (!root.trayManaged && root.hideTraySetting) {
-        if (root.trayHiddenNow) root.trayHandled(true)
-        else root.setTrayHidden(true, true)
-      }
+      // A read cut short says nothing about the list.
+      if (timedOut) { root.trayResolved(null); return }
+      var list = Model.parseHidden(out, exitCode)
+      if (list !== null) { root.trayResolved(list); return }
+      // No list: either the key is absent (an empty list) or the tray or the
+      // file couldn't be read. Only the tray's own id tells them apart.
+      root._trayOut = out
+      root._trayExit = exitCode
+      if (!trayProbeRun.start(Model.trayProbeCommand())) root.trayResolved(null)
+    }
+  }
+
+  Run {
+    id: trayProbeRun
+    onFinished: function(exitCode, out, err) {
+      if (root.demoing) return
+      root.trayResolved(timedOut ? null : Model.resolveHidden(root._trayOut, root._trayExit, out, exitCode))
     }
   }
 
@@ -334,7 +388,7 @@ Item {
       } else if (!quiet) {
         root.lastError = "tray"
       }
-      trayReadRun.start(Model.trayReadCommand())
+      root.readTray()
     }
   }
 

@@ -69,11 +69,11 @@ This removes the widget only; Hex and its settings stay as they are.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `label` | `Off` | Optional text beside the bar icon while Hex runs: `Model`, `Language`, or `Title` (Omahex). |
-| `refreshIntervalSec` | `4` | How often Hex's status is read while the panel is closed. |
+| `refreshIntervalSec` | `15` | How often Hex's status is read while the panel is closed, three times less often while Hex isn't running. |
 | `hideHexTray` | `true` | Hide Hex's tray icon on first run (see above). |
 | `trayManaged` | `false` | Set by Omahex once it has applied the tray choice, so it never overrides you later. |
 
-`hex status --json` is a local call to the running Hex. It runs every `refreshIntervalSec` seconds while the panel is closed, every 2 seconds while it's open, and every second while a dictation records or transcribes. Settings, models, vocabulary and Launch at Login are read when the panel opens. Omahex makes no network requests.
+`hex status --json` is a local call to the running Hex. It runs every `refreshIntervalSec` seconds while the panel is closed (three times that while Hex isn't running), every 2 seconds while it's open, and every second while a dictation records or transcribes. Settings, models, vocabulary and Launch at Login are read when the panel opens. Omahex makes no network requests.
 
 ## Commands
 

@@ -116,5 +116,8 @@
     "other": "%1 termos"
   },
   "vocabulary.back": "Voltar (Esc)",
-  "hint.vocabulary": "a adicionar termo · x remover (duas vezes) · Esc voltar"
+  "hint.vocabulary": "a adicionar termo · x remover (duas vezes) · Esc voltar",
+  "model.detail": "%1 · %2",
+  "model.size": "%1 %2",
+  "detail.forward": "%1  %2"
 }

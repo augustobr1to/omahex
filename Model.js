@@ -271,6 +271,14 @@ function modelsCommand() { return ["hex", "model", "list", "--json"] }
 function vocabularyListCommand() { return ["hex", "vocabulary", "list", "--json"] }
 // Hex refuses `launch-at-login` when it starts through its systemd user unit
 // (as the Omarchy package sets it up) and says where to change it instead.
+// A model size as Hex prints it ("731 MB", "1.6 GB"), split so the number
+// can be written the way the user's language writes numbers.
+function parseSize(text) {
+  var m = /^([0-9]{1,6})(?:\.([0-9]{1,3}))? ?([KMGT]?B)$/.exec(str(text, 16))
+  if (!m) return null
+  return { value: Number(m[1] + (m[2] ? "." + m[2] : "")), decimals: m[2] ? m[2].length : 0, unit: m[3] }
+}
+
 function launchViaSystemd(message) {
   return /systemd user service \(hex\.service\)/i.test(str(message, 600))
 }
@@ -328,8 +336,23 @@ function parseHidden(text, exitCode) {
   }
 }
 
+// The hidden list as it stands, from two reads: the `hidden` key, and the
+// tray's own `id` as proof that the tray is on the bar and the file was
+// readable. A missing key counts as an empty list only when that proof came
+// back; anything else (a timeout, a file caught mid-write, no tray) is null,
+// and a null list is never written over.
+function resolveHidden(hiddenText, hiddenExit, idText, idExit) {
+  var list = parseHidden(hiddenText, hiddenExit)
+  if (list !== null) return list
+  if (hiddenExit === 0 || String(hiddenText || "").trim() !== "") return null
+  return idExit === 0 && String(idText || "").trim() === "omarchy.tray" ? [] : null
+}
+
+// The list with Hex added or removed, or null when the current list is
+// unknown: Omahex never guesses at someone else's hidden items.
 function hiddenWith(list, hide) {
-  var current = Array.isArray(list) ? list.slice() : []
+  if (!Array.isArray(list)) return null
+  var current = list.slice()
   var at = current.indexOf(TRAY_ID)
   if (hide && at === -1) current.push(TRAY_ID)
   if (!hide && at !== -1) current.splice(at, 1)
@@ -337,13 +360,16 @@ function hiddenWith(list, hide) {
 }
 
 function trayReadCommand() { return ["omarchy", "bar", "get", "omarchy.tray", "hidden"] }
+function trayProbeCommand() { return ["omarchy", "bar", "get", "omarchy.tray", "id"] }
 
 // Through the shell's documented IPC, the same call `omarchy bar set` makes.
 // Only the one entry for Hex is added or removed; every other hidden or
 // pinned item stays as the user left it.
-// A list that couldn't be read (the tray never hid anything yet) starts empty.
+// A list that couldn't be read gives no command at all.
 function trayWriteCommand(list, hide) {
-  return ["omarchy-shell", "shell", "setBarWidget", "omarchy.tray", "hidden", JSON.stringify(hiddenWith(list, hide)), "{}"]
+  var next = hiddenWith(list, hide)
+  if (next === null) return []
+  return ["omarchy-shell", "shell", "setBarWidget", "omarchy.tray", "hidden", JSON.stringify(next), "{}"]
 }
 
 // Canned replies for looking at every state without Hex, or without showing
@@ -399,8 +425,8 @@ if (typeof module !== "undefined") {
     vocabularyCommand: vocabularyCommand, parseLaunchAtLogin: parseLaunchAtLogin, parseReply: parseReply,
     windowCommand: windowCommand, dictationCommand: dictationCommand, statusCommand: statusCommand,
     settingsCommand: settingsCommand, modelsCommand: modelsCommand, vocabularyListCommand: vocabularyListCommand,
-    launchCommand: launchCommand, unitStateCommand: unitStateCommand, parseUnitState: parseUnitState, launchViaSystemd: launchViaSystemd, systemdLaunchCommand: systemdLaunchCommand, pasteLastCommand: pasteLastCommand, lifecycleCommand: lifecycleCommand,
-    logsCommand: logsCommand, parseHidden: parseHidden, hiddenWith: hiddenWith, trayReadCommand: trayReadCommand,
+    launchCommand: launchCommand, unitStateCommand: unitStateCommand, parseUnitState: parseUnitState, launchViaSystemd: launchViaSystemd, parseSize: parseSize, systemdLaunchCommand: systemdLaunchCommand, pasteLastCommand: pasteLastCommand, lifecycleCommand: lifecycleCommand,
+    logsCommand: logsCommand, parseHidden: parseHidden, hiddenWith: hiddenWith, trayReadCommand: trayReadCommand, trayProbeCommand: trayProbeCommand, resolveHidden: resolveHidden,
     trayWriteCommand: trayWriteCommand, demo: demo,
     BOOL_SETTINGS: BOOL_SETTINGS, CHOICE_SETTINGS: CHOICE_SETTINGS, CHOICE_ORDER: CHOICE_ORDER, PANES: PANES, TRAY_ID: TRAY_ID
   }

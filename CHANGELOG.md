@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.2
+
+- Safer tray handling: Omahex now reads the tray's hidden list again right before changing it, and never writes when that list couldn't be read (a timeout, the file caught mid-write, no tray on the bar). Before, a failed read could replace every other hidden tray item with just Hex. A missing list counts as empty only when the tray itself answers.
+- Right-to-left languages: labels, rows and the vocabulary chevrons follow the reading direction.
+- Lighter polling: Hex's status is read every 15 seconds while the panel is closed (was 4), and three times less often while Hex isn't running.
+- Model sizes use your language's number format, and model details are whole translatable strings.
+
 ## 1.1.1
 
 Found by testing against a real Hex (3.5.2) on Omarchy:
