@@ -1,0 +1,171 @@
+// Run with: node --test tests/*.test.js
+// Loads Model.js the way QML would, minus the `.pragma library` line. The
+// payloads are the shapes Hex 3.5.2 prints with --json, with invented values.
+const test = require("node:test")
+const assert = require("node:assert/strict")
+const fs = require("node:fs")
+const path = require("node:path")
+const vm = require("node:vm")
+
+const source = fs.readFileSync(path.join(__dirname, "..", "Model.js"), "utf8").replace(/^\.pragma library\s*/, "")
+const sandbox = { module: { exports: {} } }
+vm.runInNewContext(source, sandbox)
+const M = sandbox.module.exports
+const plain = (v) => JSON.parse(JSON.stringify(v))
+
+const STATUS = {
+  version: 4, status: "status", app_version: "3.5.2",
+  listener: { running: true, status: "Enabled", shortcuts: [{ name: "Dictation", trigger: null }] },
+  capture: { state: "idle", recording: null, pending_jobs: 0 },
+  meeting: { state: "idle", title: null },
+  model: { id: "parakeet_unified_en", name: "Parakeet Unified English", language: "en", installed: true, error: null, backend: { kind: "vulkan", device: "GPU" } },
+  permissions: { ready: true }, window: { open: false }, update: "available"
+}
+
+test("status: running, idle, model, shortcuts", () => {
+  const s = M.parseStatus(JSON.stringify(STATUS), 0)
+  assert.equal(s.ok, true)
+  assert.equal(s.running, true)
+  assert.equal(s.capture, "idle")
+  assert.equal(s.modelId, "parakeet_unified_en")
+  assert.equal(s.language, "en")
+  assert.equal(s.backend, "vulkan")
+  assert.equal(s.update, true)
+  assert.deepEqual(plain(s.shortcuts), [{ name: "Dictation", trigger: "" }])
+})
+
+test("status: capture states, and pending jobs count as transcribing", () => {
+  const at = (capture) => M.parseStatus(JSON.stringify(Object.assign({}, STATUS, { capture })), 0).capture
+  assert.equal(at({ state: "recording" }), "recording")
+  assert.equal(at({ state: "Transcribing" }), "transcribing")
+  assert.equal(at({ state: "idle", pending_jobs: 2 }), "transcribing")
+  assert.equal(at({ state: "warming_up" }), "busy")
+})
+
+test("status: exit 3 is a stopped Hex, anything unreadable is unknown", () => {
+  const stopped = M.parseStatus("", 3)
+  assert.equal(stopped.ok, true)
+  assert.equal(stopped.running, false)
+  assert.equal(M.parseStatus("garbage", 0).ok, false)
+  assert.equal(M.parseStatus('{"status":"other"}', 0).ok, false)
+  assert.equal(M.parseStatus("", -1).ok, false)
+})
+
+test("status: hostile values are bounded and checked", () => {
+  const s = M.parseStatus(JSON.stringify(Object.assign({}, STATUS, {
+    model: { id: "../../x; rm", name: "<img src=x>" + "a".repeat(500), language: "en;id", backend: { kind: "<b>" } }
+  })), 0)
+  assert.equal(s.modelId, "")
+  assert.equal(s.language, "")
+  assert.equal(s.backend, "")
+  assert.ok(s.modelName.length <= 60)
+})
+
+test("settings: only the allowed keys, with Hex's choices intersected", () => {
+  const s = M.parseSettings(JSON.stringify({ version: 4, status: "settings", settings: [
+    { key: "sound_effects", value: true, kind: "bool", writable: true, available: true },
+    { key: "shortcut_mode", value: "hold", kind: "choice", choices: ["hold", "toggle", "evil;rm"], writable: true, available: true },
+    { key: "screenshots.folder", value: "/x", kind: "path", writable: true, available: true },
+    { key: "double_tap_lock", value: "yes", kind: "bool", writable: true, available: true },
+    { key: "pause_browser_media", value: true, kind: "bool", writable: true, available: false }
+  ] }))
+  assert.equal(s.ok, true)
+  assert.deepEqual(Object.keys(s.values).sort(), ["shortcut_mode", "sound_effects"])
+  assert.deepEqual(plain(s.values.shortcut_mode.choices), ["hold", "toggle"])
+})
+
+test("setting commands only for allowed keys and values", () => {
+  assert.deepEqual([...M.settingCommand("sound_effects", false)], ["hex", "settings", "set", "sound_effects", "off", "--json"])
+  assert.deepEqual([...M.settingCommand("shortcut_mode", "toggle")], ["hex", "settings", "set", "shortcut_mode", "toggle", "--json"])
+  assert.deepEqual([...M.settingCommand("shortcut_mode", "sideways")], [])
+  assert.deepEqual([...M.settingCommand("sound_effects", "on")], [])
+  assert.deepEqual([...M.settingCommand("screenshots.folder", "/tmp")], [])
+  assert.equal(M.cycleChoice(["a", "b", "c"], "c", 1), "a")
+  assert.equal(M.cycleChoice(["a", "b", "c"], "a", -1), "c")
+  assert.equal(M.cycleChoice(["a", "b"], "zzz", 1), "a")
+  assert.equal(M.cycleChoice([], "a", 1), "")
+})
+
+test("models: installed ones listed, the rest counted, use never downloads", () => {
+  const m = M.parseModels(JSON.stringify({ version: 4, status: "models", models: [
+    { id: "parakeet_unified_en", name: "Parakeet", languages: ["en"], size: "731 MB", installed: true, selected: true },
+    { id: "whisper_large_v3_turbo", installed: false },
+    { id: "bad id; rm", installed: true }
+  ] }))
+  assert.equal(m.installed.length, 1)
+  assert.equal(m.available, 1)
+  assert.equal(m.installed[0].size, "731 MB")
+  assert.deepEqual([...M.useCommand("parakeet_unified_en", m)], ["hex", "model", "use", "parakeet_unified_en", "--json"])
+  assert.deepEqual([...M.useCommand("whisper_large_v3_turbo", m)], [])
+  assert.deepEqual([...M.useCommand("-x", m)], [])
+})
+
+test("vocabulary: entries as strings or objects, capped", () => {
+  const v = M.parseVocabulary(JSON.stringify({ version: 4, status: "vocabulary", entries: [
+    "Omarchy", { term: "Hyprland", sounds_like: ["hyper land"] }, { text: "<b>bold</b>" }, { term: "" }
+  ] }))
+  assert.deepEqual(plain(v.entries), [
+    { term: "Omarchy", soundsLike: [] }, { term: "Hyprland", soundsLike: ["hyper land"] }, { term: "<b>bold</b>", soundsLike: [] }
+  ])
+  const many = M.parseVocabulary(JSON.stringify({ entries: Array.from({ length: 150 }, (_, i) => "t" + i) }))
+  assert.equal(many.entries.length, 100)
+  assert.equal(many.truncated, true)
+  assert.equal(M.parseVocabulary("{}").ok, false)
+})
+
+test("vocabulary terms go in as one argv entry, never option-shaped", () => {
+  assert.deepEqual([...M.vocabularyCommand("add", "  Omarchy ")], ["hex", "vocabulary", "add", "Omarchy", "--json"])
+  assert.deepEqual([...M.vocabularyCommand("add", "$(id); rm -rf ~")], ["hex", "vocabulary", "add", "$(id); rm -rf ~", "--json"])
+  for (const bad of ["", "-rf", "--sounds-like=x", "a\nb", "x".repeat(65), "ab\u202ecd", "a\u200bb"]) assert.deepEqual([...M.vocabularyCommand("add", bad)], [], bad)
+  assert.deepEqual([...M.vocabularyCommand("drop", "x")], [])
+})
+
+test("bidi and zero-width characters never reach the screen", () => {
+  const v = M.parseVocabulary(JSON.stringify({ entries: ["safe\u202etxt.exe", "zero\u200bwidth"] }))
+  assert.deepEqual([...v.entries].map((e) => e.term), ["safetxt.exe", "zerowidth"])
+  const s = M.parseStatus(JSON.stringify(Object.assign({}, STATUS, { model: { id: "a", name: "x\u2066y\u2069" } })), 0)
+  assert.equal(s.modelName, "xy")
+})
+
+test("launch at login, replies, window and dictation", () => {
+  assert.equal(M.parseLaunchAtLogin('{"version":4,"status":"done","message":"Launch at login is on","changed":false}'), "on")
+  assert.equal(M.parseLaunchAtLogin('{"message":"Launch at login is off"}'), "off")
+  assert.equal(M.parseLaunchAtLogin("nope"), "")
+  assert.deepEqual([...M.launchCommand("on")], ["hex", "launch-at-login", "on", "--json"])
+  assert.deepEqual([...M.launchCommand("")], ["hex", "launch-at-login", "--json"])
+  assert.equal(M.parseReply('{"status":"error","message":"no"}', 1).message, "no")
+  assert.equal(M.parseReply("", 3).notRunning, true)
+  assert.deepEqual([...M.windowCommand("models")], ["hex", "window", "show", "models", "--json"])
+  assert.deepEqual([...M.windowCommand("")], ["hex", "window", "show", "--json"])
+  assert.deepEqual([...M.windowCommand("../x")], [])
+  assert.deepEqual([...M.dictationCommand("toggle")], ["hex", "dictation", "toggle", "--json"])
+  assert.deepEqual([...M.dictationCommand("start --print")], [])
+  assert.deepEqual([...M.lifecycleCommand("quit")], ["hex", "quit", "--json"])
+  assert.deepEqual([...M.lifecycleCommand("rm")], [])
+  assert.deepEqual([...M.logsCommand()].slice(2), ["hex", "logs", "--follow", "--lines", "200"])
+})
+
+test("tray: only Hex's entry is added or removed, everything else stays", () => {
+  assert.deepEqual(plain(M.parseHidden('["hex","other"]', 0)), ["hex", "other"])
+  assert.equal(M.parseHidden('["hex"]', 1), null)
+  assert.equal(M.parseHidden("{}", 0), null)
+  assert.deepEqual(plain(M.hiddenWith(["a", "b"], true)), ["a", "b", "hex"])
+  assert.deepEqual(plain(M.hiddenWith(["a", "hex", "b"], false)), ["a", "b"])
+  assert.deepEqual(plain(M.hiddenWith(["hex"], true)), ["hex"])
+  assert.deepEqual(plain(M.hiddenWith(null, true)), ["hex"])
+  assert.deepEqual([...M.trayWriteCommand(["a"], true)], ["omarchy-shell", "shell", "setBarWidget", "omarchy.tray", "hidden", '["a","hex"]', "{}"])
+  assert.deepEqual([...M.trayReadCommand()], ["omarchy", "bar", "get", "omarchy.tray", "hidden"])
+})
+
+test("demo data covers each state with invented values", () => {
+  const idle = M.demo("idle")
+  assert.equal(M.parseStatus(idle.status, 0).capture, "idle")
+  assert.equal(M.parseStatus(M.demo("recording").status, 0).capture, "recording")
+  assert.equal(M.parseStatus(M.demo("transcribing").status, 0).capture, "transcribing")
+  assert.equal(M.parseStatus(M.demo("stopped").status, 3).running, false)
+  assert.equal(Object.keys(M.parseSettings(idle.settings).values).length, 11)
+  assert.equal(M.parseModels(idle.models).installed.length, 2)
+  assert.equal(M.parseVocabulary(idle.vocabulary).entries.length, 3)
+  assert.deepEqual(plain(M.parseHidden(M.demo("trayshown").hidden, 0)), [])
+  for (const m of M.parseModels(idle.models).installed) assert.match(m.id, /^demo_/)
+})

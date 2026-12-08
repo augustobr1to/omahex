@@ -1,0 +1,121 @@
+# Omahex
+
+[![CI](https://github.com/augustobr1to/omahex/actions/workflows/ci.yml/badge.svg)](https://github.com/augustobr1to/omahex/actions/workflows/ci.yml)
+
+[Hex](https://github.com/anomalyco/hex) voice dictation in the [Omarchy](https://omarchy.org) bar, with Hex's own tray icon out of the way.
+
+<img src="preview.png" alt="The Omahex panel: Hex idle with its model, shortcuts, installed models, dictation switches and choices, vocabulary, and system tiles" width="420">
+
+The picture uses the built-in demo data, not a real setup.
+
+- **Bar icon**: a microphone, dimmed while Hex isn't running, and in the urgent color while it listens or transcribes. Left click opens the panel, right click starts or finishes a dictation (as Hex's shortcut would), middle click refreshes.
+- **Header**: what Hex is doing and with which model, and four buttons: paste the last dictation, open the Hex window, dictate, and start or quit Hex.
+- **Status**: state (idle, listening, transcribing), model and language, where it runs (CPU, Vulkan…), your shortcuts, and whether an update is waiting.
+- **Model**: switch among the models you have installed (`hex model use`, which never downloads). Downloading another opens Hex's own model picker.
+- **Dictation**: switches for sounds, pausing browser media, double-tap lock, freeing the microphone between dictations, and preferring a wired microphone; and choices for the shortcut mode, the indicator, what other audio does, the sound theme, the vocabulary boost and how long history is kept. Left and right change a choice.
+- **Vocabulary**: the terms Hex should spell your way, with their "sounds like" spellings; add one from the field, remove one with its button.
+- **System**: Launch at Login, Hex's tray icon, Hex's log in a terminal, and restart.
+
+## Hex's tray icon
+
+Omahex stands in for Hex's tray icon, so by default it hides it. Hex can hide its own icon only on macOS, so Omahex uses the Omarchy system tray's own list of hidden items, the same one the tray's menu edits:
+
+- On first run, if the system tray is on your bar and Hex isn't hidden yet, Omahex adds `hex` to `omarchy.tray`'s `hidden` list, once. Nothing else in that list, or in your pinned items, changes.
+- After that the choice is yours: the **Tray icon** tile in the panel, the tray's own menu, or `omarchy-shell augustobr1to.omahex tray shown` puts it back, and Omahex never hides it again on its own.
+- Set `hideHexTray` to `false` before first run to leave the tray alone entirely.
+- To undo by hand: `omarchy bar get omarchy.tray hidden` shows the list; remove `"hex"` and set it back with `omarchy bar set omarchy.tray hidden '<list>' --json`.
+
+## Keyboard
+
+| Key | Action |
+| --- | --- |
+| `j` / `k`, arrows | move |
+| `←` / `→` | change the selected choice |
+| `Enter` | activate the button, tile, model or choice |
+| `d` | start or finish a dictation |
+| `c` | cancel the dictation |
+| `p` | paste the last dictation |
+| `w` | open the Hex window |
+| `a` | add a vocabulary term |
+| `x` | remove the selected term (press twice) |
+| `l` | follow Hex's log in a terminal |
+| `r` | refresh |
+| `Esc` | close |
+
+Quitting Hex, restarting it and removing a term ask for a second press.
+
+## Install
+
+```bash
+omarchy plugin add https://github.com/augustobr1to/omahex --enable
+omarchy bar put augustobr1to.omahex --section right
+```
+
+Requires Hex for Linux (`hex-bin`; in Omarchy, Setup > Default > Dictation > Hex). The tray icon feature uses the Omarchy system tray (`omarchy.tray`) on the bar.
+
+## Remove
+
+```bash
+omarchy-shell augustobr1to.omahex tray shown   # optional: give Hex its tray icon back first
+omarchy plugin remove augustobr1to.omahex
+```
+
+This removes the widget only; Hex and its settings stay as they are.
+
+## Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `label` | `Off` | Optional text beside the bar icon while Hex runs: `Model`, `Language`, or `Title` (Omahex). |
+| `refreshIntervalSec` | `4` | How often Hex's status is read while the panel is closed. |
+| `hideHexTray` | `true` | Hide Hex's tray icon on first run (see above). |
+| `trayManaged` | `false` | Set by Omahex once it has applied the tray choice, so it never overrides you later. |
+
+`hex status --json` is a local call to the running Hex. It runs every `refreshIntervalSec` seconds while the panel is closed, every 2 seconds while it's open, and every second while a dictation records or transcribes. Settings, models, vocabulary and Launch at Login are read when the panel opens. Omahex makes no network requests.
+
+## Commands
+
+For scripts and Hyprland key bindings, through `omarchy-shell augustobr1to.omahex <command>`:
+
+| Command | What it does |
+| --- | --- |
+| `toggle`, `open`, `close` | show or hide the panel |
+| `status` | print `idle`, `recording`, `transcribing`, `busy`, `stopped`, `unknown` or `missing` |
+| `refresh` | read everything now |
+| `dictation <toggle\|start\|stop\|cancel>` | as Hex's shortcut would |
+| `pasteLast` | paste the last dictation |
+| `start`, `quit`, `restart` | Hex itself (a script asking is the confirmation) |
+| `model <id>` | switch to an installed model |
+| `set <key> <value>` | change one of the settings the panel shows; `on`/`off` for switches |
+| `vocabularyAdd <term>`, `vocabularyRemove <term>` | edit the vocabulary |
+| `launchAtLogin <on\|off>` | Launch at Login |
+| `tray <hidden\|shown>` | Hex's tray icon |
+| `openWindow [settings\|models\|modes\|history\|meetings]` | open the Hex window |
+| `demo <idle\|recording\|transcribing\|stopped\|trayshown>` | show invented data; `demo ""` goes back |
+
+What's planned is in [TODO.md](TODO.md), and what changed is in [CHANGELOG.md](CHANGELOG.md).
+
+## Safety
+
+- Every command runs as an argv list, never through a shell, and every run has a watchdog, so a Hex that stops answering can't block later commands.
+- `hex settings set` only ever gets one of eleven known settings, with a value from a fixed list. Model switches only go to installed models, and `hex model use` never downloads.
+- A vocabulary term is the only free text, and it goes to `hex` as a single argument. Terms that are empty, longer than 64 characters, contain control, bidi or zero-width characters, or start with `-` are refused.
+- Everything Hex prints is bounded and shown as plain text, with control, bidi-override and zero-width characters removed.
+- The only change outside Hex is adding or removing `hex` in the system tray's hidden list, as described above.
+- No command from a script opens a terminal or asks for a password; only a click opens the log terminal.
+
+`tests/` covers this, including markup-shaped and option-shaped input.
+
+## Develop
+
+```bash
+node --test tests/*.test.js
+omarchy plugin validate .
+omarchy agent look plugin . --set demoState=idle   # or recording, transcribing, stopped, trayshown
+```
+
+To run your changes, push them and run `omarchy plugin update augustobr1to.omahex`.
+
+## License
+
+MIT. Omahex is not affiliated with Anomaly, Hex, or Omarchy.
