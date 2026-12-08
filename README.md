@@ -14,7 +14,7 @@ The picture uses the built-in demo data, not a real setup.
 - **Model**: switch among the models you have installed (`hex model use`, which never downloads). Downloading another opens Hex's own model picker.
 - **Dictation**: switches for sounds, pausing browser media, double-tap lock, freeing the microphone between dictations, and preferring a wired microphone; and choices for the shortcut mode, the indicator, what other audio does, the sound theme, the vocabulary boost and how long history is kept. The choices stay folded behind one "6 more settings…" row (`s`) that unfolds them with your shortcuts and where Hex runs; left and right change a choice.
 - **Vocabulary**: a page of its own (`v`, or the Vocabulary row): the terms Hex should spell your way, with their "sounds like" spellings; add one from the field, remove one with its button. Esc goes back.
-- **System**: Launch at Login, Hex's tray icon, Hex's log in a terminal, and restart.
+- **System**: Launch at Login, Hex's tray icon, Hex's log in a terminal, and restart. Where Hex starts through its `hex.service` user unit (the Omarchy package), Launch at Login enables or disables that unit with `systemctl --user`, since Hex won't change it itself.
 
 ## Hex's tray icon
 

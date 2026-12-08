@@ -517,6 +517,8 @@ Panel {
             spacing: Style.space(14)
 
             // The header already says what Hex is doing and with which model.
+            PanelSeparator { foreground: omahex.foreground; visible: omahex.showHex && hex.status.update }
+
             Column {
               visible: omahex.showHex && hex.status.update
               width: parent.width

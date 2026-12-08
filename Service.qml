@@ -51,7 +51,7 @@ Item {
   readonly property bool running: status.ok && status.running
   readonly property bool known: status.ok
   readonly property bool active: running && status.capture !== "idle"
-  readonly property bool busy: actionRun.running || trayWriteRun.running
+  readonly property bool busy: actionRun.running || trayWriteRun.running || systemdRun.running
   readonly property bool trayHiddenNow: Array.isArray(trayHidden) && trayHidden.indexOf(Model.TRAY_ID) !== -1
 
   // Asks the panel to record that Omahex has applied its tray choice once.
@@ -110,6 +110,7 @@ Item {
     if (demoing || !probed || !installed) return
     trayReadRun.start(Model.trayReadCommand())
     launchRun.start(Model.launchCommand(""))
+    unitRun.start(Model.unitStateCommand())
     if (!running) return
     settingsRun.start(Model.settingsCommand())
     modelsRun.start(Model.modelsCommand())
@@ -169,7 +170,17 @@ Item {
 
   function setLaunchAtLogin(on) {
     if (demoing) { launchAtLogin = on ? "on" : "off"; return true }
-    return runAction(Model.launchCommand(on ? "on" : "off"), "")
+    // Where Hex starts through its systemd user unit (the Omarchy package),
+    // change the unit, so turning it back on restores the same setup rather
+    // than adding Hex's own autostart file beside it.
+    if (unitState !== "") {
+      if (systemdRun.running) return false
+      lastError = ""
+      return systemdRun.start(Model.systemdLaunchCommand(on))
+    }
+    if (!runAction(Model.launchCommand(on ? "on" : "off"), "")) return false
+    actionRun.launchWanted = on ? 1 : 0
+    return true
   }
 
   function vocabularyChange(action, term) {
@@ -330,8 +341,17 @@ Item {
   Run {
     id: actionRun
     property string flashOnSuccess: ""
+    // Set by setLaunchAtLogin: 1 on, 0 off, -1 not a launch change.
+    property int launchWanted: -1
     onFinished: function(exitCode, out, err) {
       var reply = Model.parseReply(out, exitCode)
+      var launch = launchWanted
+      launchWanted = -1
+      if (launch !== -1 && !timedOut && !reply.ok && Model.launchViaSystemd(reply.message)) {
+        // Hex starts through hex.service; change that, as Hex suggests.
+        systemdRun.start(Model.systemdLaunchCommand(launch === 1))
+        return
+      }
       if (timedOut) root.lastError = "timeout"
       else if (reply.notRunning) root.lastError = "notRunning"
       else if (!reply.ok) root.lastError = reply.message || String(err || "").trim().split("\n")[0].slice(0, 200) || "failed"
@@ -340,6 +360,24 @@ Item {
       root.refresh()
       root.readDetails()
       settle.restart()
+    }
+  }
+
+  // "enabled" or "disabled" when hex.service exists, else "".
+  property string unitState: ""
+
+  Run {
+    id: unitRun
+    onFinished: function(exitCode, out, err) { if (!timedOut) root.unitState = Model.parseUnitState(out) }
+  }
+
+  Run {
+    id: systemdRun
+    onFinished: function(exitCode, out, err) {
+      if (timedOut) root.lastError = "timeout"
+      else if (exitCode !== 0) root.lastError = String(err || "").trim().split("\n")[0].slice(0, 200) || "failed"
+      else root.lastError = ""
+      root.readDetails()
     }
   }
 }

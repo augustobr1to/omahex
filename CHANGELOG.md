@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1
+
+Found by testing against a real Hex (3.5.2) on Omarchy:
+
+- Launch at login works where Hex starts through its `hex.service` user unit, as the Omarchy package sets it up. Hex refuses to change that itself, so Omahex enables or disables the unit (`systemctl --user`, no password), and turning it back on restores the same setup instead of adding Hex's own autostart file.
+- A separator above the "new version available" line.
+
 ## 1.1.0
 
 - A smaller panel: the choice settings (shortcut, indicator, other audio, sound theme, vocabulary boost, history) fold behind one "6 more settings…" row, with your shortcuts and where Hex runs inside it. `s` unfolds them.

@@ -269,6 +269,28 @@ function statusCommand() { return ["hex", "status", "--json"] }
 function settingsCommand() { return ["hex", "settings", "list", "--json"] }
 function modelsCommand() { return ["hex", "model", "list", "--json"] }
 function vocabularyListCommand() { return ["hex", "vocabulary", "list", "--json"] }
+// Hex refuses `launch-at-login` when it starts through its systemd user unit
+// (as the Omarchy package sets it up) and says where to change it instead.
+function launchViaSystemd(message) {
+  return /systemd user service \(hex\.service\)/i.test(str(message, 600))
+}
+
+// The fallback Hex itself points at: enable or disable the user unit. User
+// level, no password; it changes only whether Hex starts at login.
+function systemdLaunchCommand(on) {
+  return ["systemctl", "--user", on ? "enable" : "disable", "hex.service"]
+}
+
+function unitStateCommand() { return ["systemctl", "--user", "is-enabled", "hex.service"] }
+
+// `systemctl --user is-enabled hex.service` prints one word: enabled,
+// disabled, static, masked, not-found... Only enabled and disabled mean the
+// unit is how Hex starts at login.
+function parseUnitState(text) {
+  var word = str(text, 40).trim().split("\n")[0]
+  return word === "enabled" || word === "disabled" ? word : ""
+}
+
 function launchCommand(state) {
   if (state === "on" || state === "off") return ["hex", "launch-at-login", state, "--json"]
   return ["hex", "launch-at-login", "--json"]
@@ -377,7 +399,7 @@ if (typeof module !== "undefined") {
     vocabularyCommand: vocabularyCommand, parseLaunchAtLogin: parseLaunchAtLogin, parseReply: parseReply,
     windowCommand: windowCommand, dictationCommand: dictationCommand, statusCommand: statusCommand,
     settingsCommand: settingsCommand, modelsCommand: modelsCommand, vocabularyListCommand: vocabularyListCommand,
-    launchCommand: launchCommand, pasteLastCommand: pasteLastCommand, lifecycleCommand: lifecycleCommand,
+    launchCommand: launchCommand, unitStateCommand: unitStateCommand, parseUnitState: parseUnitState, launchViaSystemd: launchViaSystemd, systemdLaunchCommand: systemdLaunchCommand, pasteLastCommand: pasteLastCommand, lifecycleCommand: lifecycleCommand,
     logsCommand: logsCommand, parseHidden: parseHidden, hiddenWith: hiddenWith, trayReadCommand: trayReadCommand,
     trayWriteCommand: trayWriteCommand, demo: demo,
     BOOL_SETTINGS: BOOL_SETTINGS, CHOICE_SETTINGS: CHOICE_SETTINGS, CHOICE_ORDER: CHOICE_ORDER, PANES: PANES, TRAY_ID: TRAY_ID

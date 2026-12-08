@@ -2,9 +2,8 @@
 
 ## Confirm on a real machine
 
-- [ ] **Every write**: settings, model switch, vocabulary, Launch at Login, dictation and quit/restart were checked against `hex … --help` and demo data only, not run against a live Hex.
-- [ ] **Capture states**: only `idle` was seen live; the names for recording and transcribing are matched loosely. Check them during a real dictation.
-- [ ] **Vocabulary entry shape**: the list was empty when this was written; check the JSON of a real entry.
+- [x] **Real Hex 3.5.2** (2026-12-08): a switch, a choice, vocabulary add and remove, Launch at Login through `hex.service`, the tray hide and show, and a dictation started then cancelled all ran through Omahex against a live Hex, each restored afterwards. `recording` and `idle` were seen live.
+- [ ] **Not run live**: switching models (only one installed), paste last, quit and restart, transcribing state, the Hex window and the logs terminal.
 - [ ] **Tray id**: Hex's tray item registers as `hex` on the machine this was built on; confirm on others.
 
 ## Features

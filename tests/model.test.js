@@ -169,3 +169,19 @@ test("demo data covers each state with invented values", () => {
   assert.deepEqual(plain(M.parseHidden(M.demo("trayshown").hidden, 0)), [])
   for (const m of M.parseModels(idle.models).installed) assert.match(m.id, /^demo_/)
 })
+
+test("launch at login falls back to the systemd unit when Hex says so", () => {
+  const real = "couldn't change launch at login: Hex starts at login through its systemd user service (hex.service); turn it off where it was enabled, such as programs.hex.autostart in Home Manager or `systemctl --user disable hex.service`"
+  assert.equal(M.launchViaSystemd(real), true)
+  assert.equal(M.launchViaSystemd("Launch at login is on"), false)
+  assert.deepEqual([...M.systemdLaunchCommand(false)], ["systemctl", "--user", "disable", "hex.service"])
+  assert.deepEqual([...M.systemdLaunchCommand(true)], ["systemctl", "--user", "enable", "hex.service"])
+})
+
+test("the systemd unit state is read as one known word", () => {
+  assert.equal(M.parseUnitState("enabled\n"), "enabled")
+  assert.equal(M.parseUnitState("disabled"), "disabled")
+  assert.equal(M.parseUnitState("not-found"), "")
+  assert.equal(M.parseUnitState(""), "")
+  assert.deepEqual([...M.unitStateCommand()], ["systemctl", "--user", "is-enabled", "hex.service"])
+})
