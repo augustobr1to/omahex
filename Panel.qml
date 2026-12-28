@@ -300,9 +300,6 @@ Panel {
     settings: omahex.settings
     panelOpen: omahex.opened
     demo: omahex.demoState
-    onTrayHandled: function(hidden) {
-      if (!hex.demoing) omahex.persistSettings({ hideHexTray: hidden, trayManaged: true })
-    }
     onLaunchUnitChanged: function(disabledByOmahex) {
       if (!hex.demoing) omahex.persistSettings({ launchUnit: disabledByOmahex })
     }

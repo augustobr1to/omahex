@@ -18,11 +18,10 @@ The picture uses the built-in demo data, not a real setup.
 
 ## Hex's tray icon
 
-Omahex stands in for Hex's tray icon, so by default it hides it. Hex can hide its own icon only on macOS, so Omahex uses the Omarchy system tray's own list of hidden items, the same one the tray's menu edits:
+Omahex can stand in for Hex's tray icon, so it offers to hide it. Hex can hide its own icon only on macOS, so Omahex uses the Omarchy system tray's own list of hidden items, the same one the tray's menu edits:
 
-- On first run, if the system tray is on your bar and Hex isn't hidden yet, Omahex adds `hex` to `omarchy.tray`'s `hidden` list, once. Nothing else in that list, or in your pinned items, changes.
-- After that the choice is yours: the **Tray icon** tile in the panel, the tray's own menu, or `omarchy-shell augustobr1to.omahex tray shown` puts it back, and Omahex never hides it again on its own.
-- Set `hideHexTray` to `false` before first run to leave the tray alone entirely.
+- Omahex never changes the tray on its own. The **Tray icon** tile in the panel (or `omarchy-shell augustobr1to.omahex tray hidden|shown`) adds or removes `hex` in `omarchy.tray`'s `hidden` list when you click it. Nothing else in that list, or in your pinned items, changes.
+- The tray's own menu does the same thing, and Omahex follows whatever it shows.
 - To undo by hand: `omarchy bar get omarchy.tray hidden` shows the list; remove `"hex"` and set it back with `omarchy bar set omarchy.tray hidden '<list>' --json`.
 
 ### How the change is made, and what it can't rule out
@@ -33,9 +32,7 @@ The Omarchy shell has no way to add or remove a single hidden tray item: `omarch
 2. Read it again right before writing. If it differs in any way from the first read, nothing is written and the panel says the tray changed meanwhile; try again.
 3. Write the new list, then read it back. If it isn't exactly what was written, the panel reports the conflict. Omahex never writes a second time to fix it.
 
-The automatic first-run hide goes through the same steps, once a session. On a conflict or a failed read it gives up without a word and tries again only in the next session.
-
-What this can't rule out: a change another program saves in the moment between Omahex's second read and its write reaching the shell (the time it takes to start `omarchy-shell`, usually well under a second) is overwritten, and the read afterwards can't tell. Only an update inside the shell that touches one entry would close that gap, and the shell doesn't offer one. If that matters to you, set `hideHexTray` to `false` and hide Hex from the tray's own menu.
+What this can't rule out: a change another program saves in the moment between Omahex's second read and its write reaching the shell (the time it takes to start `omarchy-shell`, usually well under a second) is overwritten, and the read afterwards can't tell. Only an update inside the shell that touches one entry would close that gap, and the shell doesn't offer one. Because Omahex only writes when you click the tile, that window is the moment of your own click; the tray's menu has the same one.
 
 ## Keyboard
 
@@ -82,8 +79,6 @@ This removes the widget only; Hex and its settings stay as they are.
 | --- | --- | --- |
 | `label` | `Off` | Optional text beside the bar icon while Hex runs: `Model`, `Language`, or `Title` (Omahex). |
 | `refreshIntervalSec` | `15` | How often Hex's status is read while the panel is closed, three times less often while Hex isn't running. |
-| `hideHexTray` | `true` | Hide Hex's tray icon on first run (see above). |
-| `trayManaged` | `false` | Set by Omahex once it has applied the tray choice, so it never overrides you later. |
 | `launchUnit` | `false` | Set by Omahex when it turned Launch at Login off by disabling `hex.service`, so turning it on again re-enables that unit. Not meant to be edited by hand. |
 
 `hex status --json` is a local call to the running Hex. It runs every `refreshIntervalSec` seconds while the panel is closed (three times that while Hex isn't running), every 2 seconds while it's open, and every second while a dictation records or transcribes. Settings, models, vocabulary and Launch at Login are read when the panel opens. Omahex makes no network requests.

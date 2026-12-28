@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.5
+
+Marketplace review:
+
+- Omahex no longer hides Hex's tray icon automatically on first run. The Tray icon tile hides or shows it when you click it, so Omahex only touches the tray's hidden list on your explicit action. The `hideHexTray` and `trayManaged` settings are gone.
+
 ## 1.1.4
 
 Marketplace review: hiding the Hex tray icon could overwrite a tray change saved meanwhile.

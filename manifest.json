@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "augustobr1to.omahex",
   "name": "Omahex",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "author": "augustobr1to",
   "license": "MIT",
   "description": "Hex voice dictation in the Omarchy bar: dictate, paste last, switch models, change Hex's essential settings and vocabulary, and keep Hex's own tray icon out of the way.",
@@ -21,8 +21,6 @@
     "defaults": {
       "label": "Off",
       "refreshIntervalSec": 15,
-      "hideHexTray": true,
-      "trayManaged": false,
       "launchUnit": false
     },
     "schema": [
@@ -48,20 +46,6 @@
         "step": 1,
         "defaultValue": 15,
         "description": "How often Hex's status is read while the panel is closed (three times less often while Hex isn't running). While a dictation records or transcribes it is read every second."
-      },
-      {
-        "key": "hideHexTray",
-        "type": "boolean",
-        "label": "Hide Hex's tray icon",
-        "defaultValue": true,
-        "description": "Omahex stands in for Hex's own tray icon. On first run it adds Hex to the system tray's hidden list, once; the Tray icon tile in the panel, or the tray's own menu, puts it back."
-      },
-      {
-        "key": "trayManaged",
-        "type": "boolean",
-        "label": "Tray choice already applied",
-        "defaultValue": false,
-        "description": "Set by Omahex after it has applied the tray choice once, so it never overrides a later change made in the tray itself."
       }
     ]
   }

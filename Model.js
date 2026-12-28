@@ -449,16 +449,6 @@ function trayTxWriteCommand(tx) {
   return ["omarchy-shell", "shell", "setBarWidget", "omarchy.tray", "hidden", JSON.stringify(tx.after), "{}"]
 }
 
-// The automatic first-run hide, on a list that was just read: start it only
-// if it hasn't been tried this session, the user hasn't settled the tray, the
-// setting allows it and the list is known. "hidden" means Hex already is, so
-// it only needs recording; "start" begins one transaction; "" does nothing.
-// Whatever that transaction's outcome, the session's one try is spent.
-function autoHideAction(list, tried, managed, wanted) {
-  if (tried || managed || !wanted || !Array.isArray(list)) return ""
-  return list.indexOf(TRAY_ID) !== -1 ? "hidden" : "start"
-}
-
 // What a finished transaction tells the user: a flash key, an error key, or
 // nothing. The automatic hide (quiet) says nothing, whatever happened.
 function trayOutcomeMessage(outcome, hide, quiet) {
@@ -524,7 +514,7 @@ if (typeof module !== "undefined") {
     launchCommand: launchCommand, launchRoute: launchRoute, unitStateCommand: unitStateCommand, parseUnitState: parseUnitState, launchViaSystemd: launchViaSystemd, parseSize: parseSize, systemdLaunchCommand: systemdLaunchCommand, pasteLastCommand: pasteLastCommand, lifecycleCommand: lifecycleCommand,
     logsCommand: logsCommand, parseHidden: parseHidden, hiddenWith: hiddenWith, trayReadCommand: trayReadCommand, trayProbeCommand: trayProbeCommand, resolveHidden: resolveHidden,
     sameList: sameList, trayBegin: trayBegin, trayStep: trayStep,
-    trayTxWriteCommand: trayTxWriteCommand, autoHideAction: autoHideAction, trayOutcomeMessage: trayOutcomeMessage, demo: demo,
+    trayTxWriteCommand: trayTxWriteCommand, trayOutcomeMessage: trayOutcomeMessage, demo: demo,
     BOOL_SETTINGS: BOOL_SETTINGS, CHOICE_SETTINGS: CHOICE_SETTINGS, CHOICE_ORDER: CHOICE_ORDER, PANES: PANES, TRAY_ID: TRAY_ID
   }
 }

@@ -29,14 +29,6 @@ Item {
     var s = Number(settings && settings.refreshIntervalSec)
     return Math.max(2, Math.min(600, isFinite(s) && s > 0 ? s : 15)) * 1000
   }
-  readonly property bool hideTraySetting: !(settings && settings.hideHexTray === false)
-  // Settled once the tray choice was applied; the session flag keeps it
-  // settled even if writing the plugin's settings failed.
-  property bool trayManagedSession: false
-  readonly property bool trayManaged: trayManagedSession || !!(settings && settings.trayManaged === true)
-  // The automatic hide is tried once per session at most, so a write that
-  // keeps failing can't turn into a read-write loop.
-  property bool _autoTried: false
   // Omahex disabled hex.service for Launch at Login, so turning it back on
   // re-enables the unit rather than adding Hex's own autostart file.
   property bool launchUnitSession: false
@@ -67,7 +59,6 @@ Item {
   readonly property bool trayHiddenNow: Array.isArray(trayHidden) && trayHidden.indexOf(Model.TRAY_ID) !== -1
 
   // Asks the panel to record that Omahex has applied its tray choice once.
-  signal trayHandled(bool hidden)
 
   function flash(key) {
     flashKey = key
@@ -227,7 +218,7 @@ Item {
   function setTrayHidden(hide, quiet) {
     if (demoing) {
       var next = Model.hiddenWith(trayHidden, hide)
-      if (next !== null) { trayHidden = next; markTrayHandled(hide) }
+      if (next !== null) trayHidden = next
       return next !== null
     }
     if (!probed || _trayTx !== null || trayWriteRun.running) return false
@@ -268,7 +259,6 @@ Item {
     var step = Model.trayStep(tx, result)
     _trayTx = step.tx
     if (step.tx !== null) { trayRun(step.run); return }
-    if (step.outcome === "done" || step.outcome === "unchanged") markTrayHandled(tx.hide)
     var message = Model.trayOutcomeMessage(step.outcome, tx.hide, tx.quiet)
     if (message.error !== "") lastError = message.error
     if (message.flash !== "") flash(message.flash)
@@ -281,21 +271,9 @@ Item {
   function trayResolved(list) {
     trayHidden = list
     trayRead = true
-    if (_trayTx !== null) { trayAdvance(list); return }
-    // The default: hide Hex's tray icon once, the first time Omahex runs.
-    // After that the user's choice stands, wherever it was made. Tried at
-    // most once a session, on a list that was actually read; a conflict or a
-    // failed read gives up quietly until the next session.
-    var action = Model.autoHideAction(list, _autoTried, trayManaged, hideTraySetting)
-    if (action === "") return
-    _autoTried = true
-    if (action === "hidden") markTrayHandled(true)
-    else setTrayHidden(true, true)
-  }
-
-  function markTrayHandled(hidden) {
-    trayManagedSession = true
-    trayHandled(hidden)
+    // Omahex never changes the tray list on its own: only a click on the
+    // Tray icon tile (or the `tray` IPC command) starts a change.
+    if (_trayTx !== null) trayAdvance(list)
   }
 
   onPanelOpenChanged: if (panelOpen) { refresh(); readDetails() }

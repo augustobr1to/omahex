@@ -306,38 +306,3 @@ test("tray change: nothing to change writes nothing", () => {
   assert.equal(driveTray(true, false, [null], true).outcome, "unread")
 })
 
-test("first-run hide: tried once a session, a conflict is never retried", () => {
-  // A session as Service runs it: every read that isn't part of a change
-  // offers the automatic hide, which is spent the moment it starts.
-  const session = { tried: false, managed: false, writes: 0, changes: 0 }
-  const tray = [["a"], ["a"], ["a", "b"], ["a", "b"], ["a", "b"]]
-  let r = 0
-  function displayRead() {
-    const list = tray[r++]
-    const action = M.autoHideAction(list, session.tried, session.managed, true)
-    if (action === "") return
-    session.tried = true
-    if (action === "hidden") { session.managed = true; return }
-    session.changes++
-    let step = M.trayBegin(true, true)
-    while (step.run !== "") {
-      if (step.run === "read") step = M.trayStep(step.tx, tray[r++])
-      else { session.writes++; step = M.trayStep(step.tx, true) }
-    }
-    assert.equal(step.outcome, "conflict")
-    assert.deepEqual(plain(M.trayOutcomeMessage(step.outcome, true, true)), { flash: "", error: "" })
-  }
-  // First read, then the change's own two reads (the list changes between
-  // them), then later reads that must not start anything.
-  for (let i = 0; i < 3; i++) displayRead()
-  assert.equal(session.changes, 1)
-  assert.equal(session.writes, 0)
-  assert.equal(session.managed, false)
-  assert.equal(M.autoHideAction(["a", "b"], true, false, true), "")
-  // Not on an unknown list, not once settled, not when turned off.
-  assert.equal(M.autoHideAction(null, false, false, true), "")
-  assert.equal(M.autoHideAction(["a"], false, true, true), "")
-  assert.equal(M.autoHideAction(["a"], false, false, false), "")
-  assert.equal(M.autoHideAction(["hex"], false, false, true), "hidden")
-  assert.equal(M.autoHideAction([], false, false, true), "start")
-})
