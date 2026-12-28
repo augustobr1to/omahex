@@ -251,6 +251,7 @@ Panel {
     if (key === "timeout") return strings.t("error.timeout")
     if (key === "notRunning") return strings.t("error.notRunning")
     if (key === "tray") return strings.t("error.tray")
+    if (key === "trayConflict") return strings.t("error.trayConflict")
     if (key === "failed") return strings.t("error.failed")
     return key
   }

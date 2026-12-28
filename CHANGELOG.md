@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.4
+
+Marketplace review: hiding the Hex tray icon could overwrite a tray change saved meanwhile.
+
+- The Omarchy shell can only replace the tray's whole `hidden` list, so Omahex now changes it as a compare-and-swap: it reads the list, reads it again right before writing and writes only if nothing changed, then reads it back to confirm. A list that changed before the write is left alone ("The tray changed meanwhile; try again"); one that isn't what was written afterwards is reported, never rewritten.
+- The automatic first-run hide uses the same steps, at most once a session, and gives up quietly on a conflict or a failed read.
+- When Hex is already where it was asked to be, nothing is written.
+- The README says what this can't rule out: a change saved in the instant between the last read and the write.
+
 ## 1.1.3
 
 From a security re-review:

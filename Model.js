@@ -383,14 +383,89 @@ function hiddenWith(list, hide) {
 function trayReadCommand() { return ["omarchy", "bar", "get", "omarchy.tray", "hidden"] }
 function trayProbeCommand() { return ["omarchy", "bar", "get", "omarchy.tray", "id"] }
 
-// Through the shell's documented IPC, the same call `omarchy bar set` makes.
-// Only the one entry for Hex is added or removed; every other hidden or
-// pinned item stays as the user left it.
-// A list that couldn't be read gives no command at all.
-function trayWriteCommand(list, hide) {
-  var next = hiddenWith(list, hide)
-  if (next === null) return []
-  return ["omarchy-shell", "shell", "setBarWidget", "omarchy.tray", "hidden", JSON.stringify(next), "{}"]
+// Two hidden lists are the same only when every entry matches exactly, in
+// the same order.
+function sameList(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+  for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+// Changing the tray is a compare-and-swap, because the Omarchy shell offers
+// no way to add or remove one hidden item on its own: `setBarWidget` replaces
+// the whole list. So a change is a small transaction, stepped by trayStep:
+//
+//   read    A, and work out B = A with only "hex" added or removed
+//   check   read again right before writing; anything but A exactly: no write
+//   write   B
+//   verify  read again; anything but B exactly is reported as a conflict
+//
+// tx is { phase, hide, quiet, before, after }. Each step takes what the last
+// run gave (a list or null from a read, true or false from a write) and
+// returns { tx, run, outcome }: run is "read", "write" or "" (nothing more to
+// do), and outcome, set once the transaction is over, is one of
+//   done       B is on disk
+//   unchanged  Hex was already where it was asked to be; nothing written
+//   unread     a read failed; nothing written (or, after the write, unverified)
+//   conflict   the list changed under Omahex: before the write (nothing
+//              written) or after it (written, but no longer B)
+//   failed     the shell refused the write
+// A transaction never loops: every path ends after at most three reads and
+// one write.
+function trayBegin(hide, quiet) {
+  return { tx: { phase: "read", hide: !!hide, quiet: !!quiet, before: null, after: null }, run: "read", outcome: "" }
+}
+
+function trayStep(tx, result) {
+  function end(outcome, written) { return { tx: null, run: "", outcome: outcome, written: !!written } }
+  if (!tx) return end("unread")
+  if (tx.phase === "read") {
+    var after = hiddenWith(result, tx.hide)
+    if (after === null) return end("unread")
+    if (sameList(after, result)) return end("unchanged")
+    return { tx: { phase: "check", hide: tx.hide, quiet: tx.quiet, before: result.slice(), after: after }, run: "read", outcome: "" }
+  }
+  if (tx.phase === "check") {
+    if (!Array.isArray(result)) return end("unread")
+    if (!sameList(result, tx.before)) return end("conflict")
+    return { tx: { phase: "write", hide: tx.hide, quiet: tx.quiet, before: tx.before, after: tx.after }, run: "write", outcome: "" }
+  }
+  if (tx.phase === "write") {
+    if (result !== true) return end("failed")
+    return { tx: { phase: "verify", hide: tx.hide, quiet: tx.quiet, before: tx.before, after: tx.after }, run: "read", outcome: "" }
+  }
+  if (tx.phase === "verify") {
+    if (!Array.isArray(result)) return end("unread", true)
+    return end(sameList(result, tx.after) ? "done" : "conflict", true)
+  }
+  return end("unread")
+}
+
+// The write for a transaction in its write phase: exactly the B it computed,
+// through the shell's documented IPC, the same call `omarchy bar set` makes.
+// Anything else gives no command at all.
+function trayTxWriteCommand(tx) {
+  if (!tx || tx.phase !== "write" || !Array.isArray(tx.after)) return []
+  return ["omarchy-shell", "shell", "setBarWidget", "omarchy.tray", "hidden", JSON.stringify(tx.after), "{}"]
+}
+
+// The automatic first-run hide, on a list that was just read: start it only
+// if it hasn't been tried this session, the user hasn't settled the tray, the
+// setting allows it and the list is known. "hidden" means Hex already is, so
+// it only needs recording; "start" begins one transaction; "" does nothing.
+// Whatever that transaction's outcome, the session's one try is spent.
+function autoHideAction(list, tried, managed, wanted) {
+  if (tried || managed || !wanted || !Array.isArray(list)) return ""
+  return list.indexOf(TRAY_ID) !== -1 ? "hidden" : "start"
+}
+
+// What a finished transaction tells the user: a flash key, an error key, or
+// nothing. The automatic hide (quiet) says nothing, whatever happened.
+function trayOutcomeMessage(outcome, hide, quiet) {
+  if (quiet) return { flash: "", error: "" }
+  if (outcome === "done" || outcome === "unchanged") return { flash: hide ? "trayHidden" : "trayShown", error: "" }
+  if (outcome === "conflict") return { flash: "", error: "trayConflict" }
+  return { flash: "", error: "tray" }
 }
 
 // Canned replies for looking at every state without Hex, or without showing
@@ -448,7 +523,8 @@ if (typeof module !== "undefined") {
     settingsCommand: settingsCommand, modelsCommand: modelsCommand, vocabularyListCommand: vocabularyListCommand,
     launchCommand: launchCommand, launchRoute: launchRoute, unitStateCommand: unitStateCommand, parseUnitState: parseUnitState, launchViaSystemd: launchViaSystemd, parseSize: parseSize, systemdLaunchCommand: systemdLaunchCommand, pasteLastCommand: pasteLastCommand, lifecycleCommand: lifecycleCommand,
     logsCommand: logsCommand, parseHidden: parseHidden, hiddenWith: hiddenWith, trayReadCommand: trayReadCommand, trayProbeCommand: trayProbeCommand, resolveHidden: resolveHidden,
-    trayWriteCommand: trayWriteCommand, demo: demo,
+    sameList: sameList, trayBegin: trayBegin, trayStep: trayStep,
+    trayTxWriteCommand: trayTxWriteCommand, autoHideAction: autoHideAction, trayOutcomeMessage: trayOutcomeMessage, demo: demo,
     BOOL_SETTINGS: BOOL_SETTINGS, CHOICE_SETTINGS: CHOICE_SETTINGS, CHOICE_ORDER: CHOICE_ORDER, PANES: PANES, TRAY_ID: TRAY_ID
   }
 }

@@ -99,6 +99,7 @@
   "error.timeout": "O Hex não respondeu a tempo",
   "error.notRunning": "O Hex não está rodando",
   "error.tray": "Não foi possível mudar a bandeja: a bandeja do sistema está na barra?",
+  "error.trayConflict": "A bandeja mudou nesse meio-tempo; tente de novo",
   "error.failed": "O Hex recusou isso",
   "hint": "d ditar · p colar · s ajustes · v vocabulário · l logs",
   "confirm.quit": "Pressione de novo para fechar o Hex; o atalho para de funcionar até ele iniciar de novo",

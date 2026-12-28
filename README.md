@@ -25,6 +25,18 @@ Omahex stands in for Hex's tray icon, so by default it hides it. Hex can hide it
 - Set `hideHexTray` to `false` before first run to leave the tray alone entirely.
 - To undo by hand: `omarchy bar get omarchy.tray hidden` shows the list; remove `"hex"` and set it back with `omarchy bar set omarchy.tray hidden '<list>' --json`.
 
+### How the change is made, and what it can't rule out
+
+The Omarchy shell has no way to add or remove a single hidden tray item: `omarchy bar set` and the `setBarWidget` call behind it replace the whole `hidden` list (the tray's own menu does the same, inside the shell). So Omahex changes it as a compare-and-swap:
+
+1. Read the list, and work out the same list with only `hex` added or removed.
+2. Read it again right before writing. If it differs in any way from the first read, nothing is written and the panel says the tray changed meanwhile; try again.
+3. Write the new list, then read it back. If it isn't exactly what was written, the panel reports the conflict. Omahex never writes a second time to fix it.
+
+The automatic first-run hide goes through the same steps, once a session. On a conflict or a failed read it gives up without a word and tries again only in the next session.
+
+What this can't rule out: a change another program saves in the moment between Omahex's second read and its write reaching the shell (the time it takes to start `omarchy-shell`, usually well under a second) is overwritten, and the read afterwards can't tell. Only an update inside the shell that touches one entry would close that gap, and the shell doesn't offer one. If that matters to you, set `hideHexTray` to `false` and hide Hex from the tray's own menu.
+
 ## Keyboard
 
 | Key | Action |
@@ -104,7 +116,7 @@ What's planned is in [TODO.md](TODO.md), and what changed is in [CHANGELOG.md](C
 - `hex settings set` only ever gets one of eleven known settings, with a value from a fixed list. Model switches only go to installed models, and `hex model use` never downloads.
 - A vocabulary term is the only free text, and it goes to `hex` as a single argument. Terms that are empty, longer than 64 characters, contain control, bidi or zero-width characters, or start with `-` are refused.
 - Everything Hex prints is bounded and shown as plain text, with control, bidi-override and zero-width characters removed.
-- Outside Hex, Omahex changes two things, both only when asked or once as described above: it adds or removes `hex` in the system tray's hidden list (every other entry is written back unchanged, and a list it couldn't read is never written), and, for Launch at Login where Hex starts through its `hex.service` user unit, it runs `systemctl --user enable` or `disable hex.service` (no password, no `--now`). It only re-enables the unit if it was the one that disabled it.
+- Outside Hex, Omahex changes two things, both only when asked or once as described above: it adds or removes `hex` in the system tray's hidden list (every other entry is written back unchanged, a list it couldn't read is never written, and a list that changed between its reads is left alone; see [Hex's tray icon](#hexs-tray-icon) for the one gap left), and, for Launch at Login where Hex starts through its `hex.service` user unit, it runs `systemctl --user enable` or `disable hex.service` (no password, no `--now`). It only re-enables the unit if it was the one that disabled it.
 - No command from a script opens a terminal or asks for a password; only a click opens the log terminal.
 
 `tests/` covers this, including markup-shaped and option-shaped input.

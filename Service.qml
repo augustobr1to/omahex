@@ -63,7 +63,7 @@ Item {
   readonly property bool running: status.ok && status.running
   readonly property bool known: status.ok
   readonly property bool active: running && status.capture !== "idle"
-  readonly property bool busy: actionRun.running || trayWriteRun.running || systemdRun.running
+  readonly property bool busy: actionRun.running || _trayTx !== null || systemdRun.running
   readonly property bool trayHiddenNow: Array.isArray(trayHidden) && trayHidden.indexOf(Model.TRAY_ID) !== -1
 
   // Asks the panel to record that Omahex has applied its tray choice once.
@@ -86,6 +86,8 @@ Item {
   }
 
   function applyDemo() {
+    // Reads are ignored while demoing, so a tray change in flight ends here.
+    _trayTx = null
     if (demo === "") {
       status = Model.parseStatus("", -1)
       hexSettings = Model.parseSettings("")
@@ -216,59 +218,79 @@ Item {
   }
 
   // Add or remove Hex in the Omarchy tray's hidden list, and only that.
-  // quiet: the automatic default, which says nothing when the tray isn't on
-  // the bar at all.
+  // quiet: the automatic default, which says nothing whatever happens.
   //
-  // The list is read again right before writing, and a list that can't be
-  // read is never written: the write would replace every other hidden item.
+  // The shell can only replace the whole list, so this is a compare-and-swap
+  // (Model.trayStep): read the list, read it again right before writing and
+  // write only if nothing changed in between, then read it once more to
+  // confirm. A list that can't be read is never written.
   function setTrayHidden(hide, quiet) {
     if (demoing) {
       var next = Model.hiddenWith(trayHidden, hide)
       if (next !== null) { trayHidden = next; markTrayHandled(hide) }
       return next !== null
     }
-    if (!probed || trayWriteRun.running || _trayWrite !== null) return false
-    _trayWrite = { hide: hide, quiet: quiet === true }
-    readTray()
+    if (!probed || _trayTx !== null || trayWriteRun.running) return false
+    var begun = Model.trayBegin(hide, quiet)
+    _trayTx = begun.tx
+    trayRun(begun.run)
     return true
   }
 
-  // A write waiting for the fresh read: { hide, quiet }, or null.
-  property var _trayWrite: null
+  // The tray change in progress (see Model.trayStep), or null.
+  property var _trayTx: null
   property string _trayOut: ""
   property int _trayExit: -1
 
   function readTray() {
     if (demoing || !probed) return
     if (!trayReadRun.start(Model.trayReadCommand()) && !trayReadRun.running && !trayProbeRun.running) {
-      // Neither read could start; drop a waiting write rather than guess.
+      // Neither read could start; a waiting change ends rather than guess.
       trayResolved(null)
     }
+  }
+
+  // A read starts on the next turn, so one asked for from a read's own
+  // result never finds that run still marked running. A write starts at
+  // once, to keep the gap after the check read as short as it can be.
+  function trayRun(what) {
+    if (what === "read") Qt.callLater(readTray)
+    else if (what === "write") {
+      var command = Model.trayTxWriteCommand(_trayTx)
+      if (command.length === 0 || !trayWriteRun.start(command)) trayAdvance(false)
+    }
+  }
+
+  // Feeds a read or write result to the change in progress.
+  function trayAdvance(result) {
+    var tx = _trayTx
+    if (tx === null) return
+    var step = Model.trayStep(tx, result)
+    _trayTx = step.tx
+    if (step.tx !== null) { trayRun(step.run); return }
+    if (step.outcome === "done" || step.outcome === "unchanged") markTrayHandled(tx.hide)
+    var message = Model.trayOutcomeMessage(step.outcome, tx.hide, tx.quiet)
+    if (message.error !== "") lastError = message.error
+    if (message.flash !== "") flash(message.flash)
+    // A write that may have landed but wasn't read back: show the list as it
+    // is now. This read never starts another change: the automatic hide was
+    // spent before its one transaction began.
+    if (step.outcome === "failed" || (step.written && step.outcome === "unread")) Qt.callLater(readTray)
   }
 
   function trayResolved(list) {
     trayHidden = list
     trayRead = true
-    var pending = _trayWrite
-    _trayWrite = null
-    if (pending !== null) {
-      var command = Model.trayWriteCommand(list, pending.hide)
-      if (command.length === 0 || !trayWriteRun.start(command)) {
-        if (!pending.quiet) lastError = "tray"
-        return
-      }
-      trayWriteRun.hide = pending.hide
-      trayWriteRun.quiet = pending.quiet
-      return
-    }
+    if (_trayTx !== null) { trayAdvance(list); return }
     // The default: hide Hex's tray icon once, the first time Omahex runs.
-    // After that the user's choice stands, wherever it was made. Only on a
-    // list that was actually read.
-    if (list !== null && !trayManaged && hideTraySetting && !_autoTried) {
-      _autoTried = true
-      if (trayHiddenNow) markTrayHandled(true)
-      else setTrayHidden(true, true)
-    }
+    // After that the user's choice stands, wherever it was made. Tried at
+    // most once a session, on a list that was actually read; a conflict or a
+    // failed read gives up quietly until the next session.
+    var action = Model.autoHideAction(list, _autoTried, trayManaged, hideTraySetting)
+    if (action === "") return
+    _autoTried = true
+    if (action === "hidden") markTrayHandled(true)
+    else setTrayHidden(true, true)
   }
 
   function markTrayHandled(hidden) {
@@ -391,17 +413,8 @@ Item {
 
   Run {
     id: trayWriteRun
-    property bool hide: true
-    property bool quiet: false
     onFinished: function(exitCode, out, err) {
-      var reply = String(out || "").trim()
-      if (exitCode === 0 && reply === "ok") {
-        root.markTrayHandled(hide)
-        if (!quiet) root.flash(hide ? "trayHidden" : "trayShown")
-      } else if (!quiet) {
-        root.lastError = "tray"
-      }
-      root.readTray()
+      root.trayAdvance(!timedOut && exitCode === 0 && String(out || "").trim() === "ok")
     }
   }
 

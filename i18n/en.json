@@ -99,6 +99,7 @@
   "error.timeout": "Hex didn't answer in time",
   "error.notRunning": "Hex isn't running",
   "error.tray": "Couldn't change the tray: is the system tray on the bar?",
+  "error.trayConflict": "The tray changed meanwhile; try again",
   "error.failed": "Hex refused that",
   "hint": "d dictate · p paste · s settings · v vocabulary · l logs",
   "confirm.quit": "Press again to quit Hex; its shortcut stops working until it starts again",

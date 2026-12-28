@@ -155,8 +155,8 @@ test("tray: only Hex's entry is added or removed, everything else stays", () => 
   // An unknown list is never written over.
   assert.equal(M.hiddenWith(null, true), null)
   assert.equal(M.hiddenWith(undefined, false), null)
-  assert.deepEqual([...M.trayWriteCommand(null, true)], [])
-  assert.deepEqual([...M.trayWriteCommand(["a"], true)], ["omarchy-shell", "shell", "setBarWidget", "omarchy.tray", "hidden", '["a","hex"]', "{}"])
+  assert.deepEqual([...M.trayTxWriteCommand(null)], [])
+  assert.deepEqual([...M.trayTxWriteCommand(writeTx(["a"], true))], ["omarchy-shell", "shell", "setBarWidget", "omarchy.tray", "hidden", '["a","hex"]', "{}"])
   assert.deepEqual([...M.trayReadCommand()], ["omarchy", "bar", "get", "omarchy.tray", "hidden"])
 })
 
@@ -220,9 +220,12 @@ test("the hidden list is kept byte for byte, or refused", () => {
   assert.equal(M.parseHidden(JSON.stringify(["x".repeat(513)]), 0), null)
   assert.equal(M.parseHidden(JSON.stringify(Array.from({ length: 501 }, (_, i) => "i" + i)), 0), null)
   assert.equal(M.parseHidden(JSON.stringify({ a: 1 }), 0), null)
-  const cmd = [...M.trayWriteCommand(M.parseHidden(JSON.stringify(["a​b", "keep me"]), 0), true)]
+  const cmd = [...M.trayTxWriteCommand(writeTx(M.parseHidden(JSON.stringify(["a​b", "keep me"]), 0), true))]
   assert.deepEqual(JSON.parse(cmd[5]), ["a​b", "keep me", "hex"])
-  assert.deepEqual([...M.trayWriteCommand(M.parseHidden(JSON.stringify(["a", 5]), 0), true)], [])
+  // A refused list ends the change at its first read: nothing to write.
+  const refused = M.trayStep(M.trayBegin(true, false).tx, M.parseHidden(JSON.stringify(["a", 5]), 0))
+  assert.equal(refused.run, "")
+  assert.equal(refused.outcome, "unread")
 })
 
 test("launch at login goes through the unit only where it should", () => {
@@ -233,4 +236,108 @@ test("launch at login goes through the unit only where it should", () => {
   assert.equal(M.launchRoute(true, "disabled", false), "hex")
   assert.equal(M.launchRoute(true, "enabled", true), "hex")
   assert.equal(M.launchRoute(true, "", true), "hex")
+})
+
+// Drives one tray change through Model.trayStep against a fake tray: reads
+// returns each read's list in turn, write says whether the shell took it.
+function driveTray(hide, quiet, reads, writeOk) {
+  let step = M.trayBegin(hide, quiet)
+  const writes = []
+  let r = 0
+  while (step.run !== "") {
+    if (step.run === "read") step = M.trayStep(step.tx, r < reads.length ? reads[r++] : null)
+    else {
+      writes.push(JSON.parse(M.trayTxWriteCommand(step.tx)[5]))
+      step = M.trayStep(step.tx, writeOk)
+    }
+  }
+  return { outcome: step.outcome, written: step.written, writes, reads: r }
+}
+
+// A transaction stepped to its write phase on an unchanged list.
+function writeTx(list, hide) {
+  const a = M.trayStep(M.trayBegin(hide, false).tx, list)
+  return M.trayStep(a.tx, list.slice()).tx
+}
+
+test("tray change: the successful path writes B once and confirms it", () => {
+  const run = driveTray(true, false, [["a", "b"], ["a", "b"], ["a", "b", "hex"]], true)
+  assert.equal(run.outcome, "done")
+  assert.deepEqual(run.writes, [["a", "b", "hex"]])
+  assert.equal(run.reads, 3)
+  const show = driveTray(false, false, [["a", "hex", "b"], ["a", "hex", "b"], ["a", "b"]], true)
+  assert.equal(show.outcome, "done")
+  assert.deepEqual(show.writes, [["a", "b"]])
+  assert.deepEqual(plain(M.trayOutcomeMessage("done", true, false)), { flash: "trayHidden", error: "" })
+})
+
+test("tray change: a list that changed between read and write is not written", () => {
+  const run = driveTray(true, false, [["a"], ["a", "pinned-meanwhile"]], true)
+  assert.equal(run.outcome, "conflict")
+  assert.deepEqual(run.writes, [])
+  assert.equal(run.written, false)
+  // Same entries in another order, or a changed byte, is a change too.
+  assert.equal(driveTray(true, false, [["a", "b"], ["b", "a"]], true).writes.length, 0)
+  assert.equal(driveTray(true, false, [["a"], ["a "]], true).writes.length, 0)
+  // A check read that fails also means no write.
+  assert.equal(driveTray(true, false, [["a"], null], true).writes.length, 0)
+  assert.deepEqual(plain(M.trayOutcomeMessage("conflict", true, false)), { flash: "", error: "trayConflict" })
+})
+
+test("tray change: a list that isn't B after the write is reported", () => {
+  const run = driveTray(true, false, [["a"], ["a"], ["a", "hex", "other"]], true)
+  assert.equal(run.outcome, "conflict")
+  assert.equal(run.written, true)
+  assert.deepEqual(run.writes, [["a", "hex"]])
+  assert.equal(run.reads, 3)
+  // An unreadable list after the write is not taken as success.
+  assert.equal(driveTray(true, false, [["a"], ["a"], null], true).outcome, "unread")
+  // A refused write is not verified or retried.
+  const refused = driveTray(true, false, [["a"], ["a"]], false)
+  assert.equal(refused.outcome, "failed")
+  assert.equal(refused.reads, 2)
+  assert.equal(refused.writes.length, 1)
+})
+
+test("tray change: nothing to change writes nothing", () => {
+  const run = driveTray(true, false, [["hex", "a"]], true)
+  assert.equal(run.outcome, "unchanged")
+  assert.deepEqual(run.writes, [])
+  assert.equal(driveTray(true, false, [null], true).outcome, "unread")
+})
+
+test("first-run hide: tried once a session, a conflict is never retried", () => {
+  // A session as Service runs it: every read that isn't part of a change
+  // offers the automatic hide, which is spent the moment it starts.
+  const session = { tried: false, managed: false, writes: 0, changes: 0 }
+  const tray = [["a"], ["a"], ["a", "b"], ["a", "b"], ["a", "b"]]
+  let r = 0
+  function displayRead() {
+    const list = tray[r++]
+    const action = M.autoHideAction(list, session.tried, session.managed, true)
+    if (action === "") return
+    session.tried = true
+    if (action === "hidden") { session.managed = true; return }
+    session.changes++
+    let step = M.trayBegin(true, true)
+    while (step.run !== "") {
+      if (step.run === "read") step = M.trayStep(step.tx, tray[r++])
+      else { session.writes++; step = M.trayStep(step.tx, true) }
+    }
+    assert.equal(step.outcome, "conflict")
+    assert.deepEqual(plain(M.trayOutcomeMessage(step.outcome, true, true)), { flash: "", error: "" })
+  }
+  // First read, then the change's own two reads (the list changes between
+  // them), then later reads that must not start anything.
+  for (let i = 0; i < 3; i++) displayRead()
+  assert.equal(session.changes, 1)
+  assert.equal(session.writes, 0)
+  assert.equal(session.managed, false)
+  assert.equal(M.autoHideAction(["a", "b"], true, false, true), "")
+  // Not on an unknown list, not once settled, not when turned off.
+  assert.equal(M.autoHideAction(null, false, false, true), "")
+  assert.equal(M.autoHideAction(["a"], false, true, true), "")
+  assert.equal(M.autoHideAction(["a"], false, false, false), "")
+  assert.equal(M.autoHideAction(["hex"], false, false, true), "hidden")
+  assert.equal(M.autoHideAction([], false, false, true), "start")
 })
